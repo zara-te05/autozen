@@ -45,6 +45,39 @@ public class AuthService
             Rol = usuario.Rol,
             Nombre = usuario.Nombre,
             Area = Areas.DeRol(usuario.Rol) ?? usuario.Area,
+            DebeCambiarPassword = usuario.DebeCambiarPassword,
+            Expira = DateTime.UtcNow.AddMinutes(double.Parse(_config["Jwt:ExpiresInMinutes"] ?? "480"))
+        };
+    }
+
+    /// <summary>
+    /// El usuario cambia su propia contraseña. Cierra sus demás sesiones abiertas (en otros dispositivos)
+    /// y devuelve un token nuevo para que la sesión actual continúe.
+    /// </summary>
+    public async Task<LoginResponseDto> CambiarPasswordAsync(int idUsuario, CambiarPasswordRequestDto request)
+    {
+        var usuario = await _usuarioRepo.GetByIdAsync(idUsuario)
+            ?? throw new UnauthorizedAccessException(Sesiones.MensajeRevocada);
+
+        if (string.IsNullOrEmpty(request.Actual) || !BCrypt.Net.BCrypt.Verify(request.Actual, usuario.Password))
+            throw new InvalidOperationException("La contraseña actual no es correcta.");
+
+        UsuarioAdminService.ValidarPassword(request.Nueva);
+        if (request.Nueva == request.Actual)
+            throw new InvalidOperationException("La nueva contraseña debe ser distinta de la actual.");
+
+        usuario.VersionSesion = await _usuarioRepo.CambiarPasswordAsync(idUsuario, BCrypt.Net.BCrypt.HashPassword(request.Nueva));
+        usuario.DebeCambiarPassword = false;
+
+        return new LoginResponseDto
+        {
+            Token = GenerarToken(usuario),
+            IdUsuario = usuario.IdUsuario,
+            Username = usuario.Username,
+            Rol = usuario.Rol,
+            Nombre = usuario.Nombre,
+            Area = Areas.DeRol(usuario.Rol) ?? usuario.Area,
+            DebeCambiarPassword = false,
             Expira = DateTime.UtcNow.AddMinutes(double.Parse(_config["Jwt:ExpiresInMinutes"] ?? "480"))
         };
     }
@@ -60,7 +93,8 @@ public class AuthService
             new(JwtRegisteredClaimNames.UniqueName, usuario.Username),
             new(ClaimTypes.Role, usuario.Rol),
             new("nombre", usuario.Nombre ?? string.Empty),
-            new("puesto", usuario.PuestoTrabajo ?? string.Empty)
+            new("puesto", usuario.PuestoTrabajo ?? string.Empty),
+            new(Sesiones.ClaimVersion, usuario.VersionSesion.ToString())
         };
         // Área del usuario: limita qué departamentos puede leer un usuario con rol 'Usuario'
         var area = Areas.DeRol(usuario.Rol) ?? usuario.Area;

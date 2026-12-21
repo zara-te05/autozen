@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Autozen.Api.Controllers;
 
-[AllowAnonymous]
 [ApiController]
 [Route("api/[controller]")]
 public class AuthController : ControllerBase
@@ -18,6 +17,7 @@ public class AuthController : ControllerBase
         _authService = authService;
     }
 
+    [AllowAnonymous]
     [EnableRateLimiting(Politicas.Login)]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequestDTO request)
@@ -29,5 +29,28 @@ public class AuthController : ControllerBase
         }
 
         return Ok(resultado);
+    }
+
+    /// <summary>Cualquier usuario con sesión cambia su propia contraseña. Devuelve un token nuevo.</summary>
+    [Authorize]
+    [EnableRateLimiting(Politicas.Login)] // Limita intentos para adivinar la contraseña actual
+    [HttpPost("cambiar-password")]
+    public async Task<IActionResult> CambiarPassword([FromBody] CambiarPasswordRequestDto request)
+    {
+        var id = Sesiones.IdUsuario(User);
+        if (id is null) return Problem(detail: Sesiones.MensajeRevocada, statusCode: StatusCodes.Status401Unauthorized);
+
+        try
+        {
+            return Ok(await _authService.CambiarPasswordAsync(id.Value, request));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Problem(detail: ex.Message, statusCode: StatusCodes.Status401Unauthorized);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
     }
 }

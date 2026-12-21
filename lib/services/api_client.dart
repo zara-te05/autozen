@@ -26,6 +26,14 @@ class ApiClient {
   /// Rol devuelto por el backend (Admin, Proyecto_Lider, Compras_Admin, ...).
   static String? rol;
 
+  /// Se llama cuando el servidor rechaza el token de una sesión abierta (401): el usuario fue
+  /// eliminado, le cambiaron la contraseña, el rol o el área, o el token expiró. main.dart regresa al login.
+  static void Function()? alSesionInvalida;
+
+  static void _avisarSiSesionInvalida(int status) {
+    if (status == 401 && token != null) alSesionInvalida?.call();
+  }
+
   static const Duration _tiempoMaximo = Duration(seconds: 20);
 
   final http.Client _client;
@@ -81,7 +89,10 @@ class ApiClient {
     } on TimeoutException {
       throw const ApiException(0, 'La descarga tardó demasiado.');
     }
-    if (response.statusCode != 200) throw ApiException(response.statusCode, _mensajeDeError(response));
+    if (response.statusCode != 200) {
+      _avisarSiSesionInvalida(response.statusCode);
+      throw ApiException(response.statusCode, _mensajeDeError(response));
+    }
     return response.bodyBytes;
   }
 
@@ -114,6 +125,7 @@ class ApiClient {
       if (response.body.isEmpty) return null;
       return jsonDecode(utf8.decode(response.bodyBytes));
     }
+    _avisarSiSesionInvalida(response.statusCode);
     throw ApiException(response.statusCode, _mensajeDeError(response));
   }
 
@@ -132,7 +144,7 @@ class ApiClient {
       }
     } catch (_) {}
     return switch (response.statusCode) {
-      401 => 'Tu sesión expiró. Vuelve a iniciar sesión.',
+      401 => 'Tu sesión terminó. Vuelve a iniciar sesión.',
       403 => 'No tienes permiso para hacer esto.',
       404 => 'No se encontró el registro.',
       429 => 'Demasiados intentos. Espera un minuto.',

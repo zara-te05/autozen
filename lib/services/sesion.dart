@@ -24,6 +24,9 @@ class Sesion {
   /// Área del usuario (Proyectos, Compras, Almacen, Evaluacion). Null para el Admin.
   static String? area;
 
+  /// La contraseña es temporal (la puso el Admin o un jefe): se pide cambiarla al entrar.
+  static bool debeCambiarPassword = false;
+
   static bool get esAdmin => rol == 'Admin';
 
   /// Jefe de departamento (Proyecto_Lider, Compras_Admin, Almacen_Admin, Evaluacion_Admin).
@@ -99,6 +102,7 @@ class Sesion {
     rol = respuestaLogin['rol'] as String? ?? 'Usuario';
     nombre = respuestaLogin['nombre'] as String? ?? '';
     area = (respuestaLogin['area'] as String?) ?? areaDeRol(rol);
+    debeCambiarPassword = respuestaLogin['debeCambiarPassword'] as bool? ?? false;
     AvisosStore.instancia.iniciarSondeo();
     return sincronizar();
   }
@@ -133,7 +137,25 @@ class Sesion {
     rol = 'Admin';
     nombre = '';
     area = null;
+    debeCambiarPassword = false;
     reiniciarDatosDemo();
+  }
+
+  /// El usuario cambia su propia contraseña. El backend cierra sus otras sesiones y devuelve
+  /// un token nuevo para que esta continúe. Devuelve un mensaje de error, o null si se cambió.
+  static Future<String?> cambiarPassword({required String actual, required String nueva}) async {
+    if (modoDemo) {
+      debeCambiarPassword = false;
+      return null;
+    }
+    try {
+      final datos = Map<String, dynamic>.from(await ApiClient().post('/Auth/cambiar-password', {'actual': actual, 'nueva': nueva}) as Map);
+      ApiClient.token = datos['token'] as String? ?? ApiClient.token;
+      debeCambiarPassword = false;
+      return null;
+    } on ApiException catch (e) {
+      return e.mensaje;
+    }
   }
 
   static void reiniciarDatosDemo() {

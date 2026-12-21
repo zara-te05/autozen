@@ -8,5 +8,8 @@ public class LoginResponseDto
     public string Rol { get; set; } = string.Empty;
     public string? Nombre { get; set; }
     public string? Area { get; set; }
+
+    /// <summary>La app debe pedir cambiar la contraseña temporal antes de continuar.</summary>
+    public bool DebeCambiarPassword { get; set; }
     public DateTime Expira { get; set; }
 }

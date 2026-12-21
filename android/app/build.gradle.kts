@@ -7,7 +7,8 @@ plugins {
 android {
     namespace = "com.example.autozen"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "30.0.16248370"
+    // La versión que recomienda Flutter (estable); Gradle la descarga sola si falta
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         // Requerido por flutter_local_notifications (notificaciones programadas)

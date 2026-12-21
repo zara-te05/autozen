@@ -10,4 +10,5 @@ public class UsuarioDetalleResponseDto
     public int? TrabajadorId { get; set; }
     public string? MetodoContacto { get; set; }
     public string? Area { get; set; }
+    public bool DebeCambiarPassword { get; set; }
 }

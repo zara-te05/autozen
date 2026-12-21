@@ -6,6 +6,7 @@ import '../services/compras_store.dart';
 import '../services/sesion.dart';
 import '../utils/app_theme.dart';
 import '../utils/transiciones.dart';
+import 'dialogo_cambiar_password.dart';
 import '../views/almacen_screen.dart';
 import '../views/avisos_screen.dart';
 import '../views/compras_screen.dart';
@@ -127,6 +128,15 @@ class MenuLateral extends StatelessWidget {
               ),
             ),
             const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.password_outlined),
+              title: const Text('Cambiar contraseña', style: TextStyle(fontWeight: FontWeight.w600)),
+              onTap: () {
+                final navegador = Navigator.of(context);
+                navegador.pop(); // cierra el menú
+                mostrarCambioPassword(navegador.context);
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.logout, color: Colors.redAccent),
               title: const Text('Cerrar sesión', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),

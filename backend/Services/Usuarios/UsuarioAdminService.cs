@@ -5,8 +5,8 @@ using Autozen.Api.Repositories;
 
 namespace Autozen.Api.Services;
 
-/// <summary>Quién hace la petición: su rol y su área (del JWT).</summary>
-public sealed record Solicitante(string Rol, string? Area)
+/// <summary>Quién hace la petición: su rol, su área y su id (del JWT).</summary>
+public sealed record Solicitante(string Rol, string? Area, int? Id = null)
 {
     public bool EsAdmin => Rol == Roles.Admin;
     public bool EsJefe => Areas.EsJefe(Rol);
@@ -77,6 +77,7 @@ public partial class UsuarioAdminService
             Password = BCrypt.Net.BCrypt.HashPassword(dto.Password),
             Rol = rol,
             Area = area,
+            DebeCambiarPassword = true, // La puso el Admin o un jefe: el usuario la cambia al entrar
             PuestoTrabajo = dto.PuestoTrabajo?.Trim(),
             TrabajadorId = dto.TrabajadorId,
             MetodoContacto = dto.MetodoContacto?.Trim()
@@ -94,7 +95,7 @@ public partial class UsuarioAdminService
         var (rol, area) = ResolverRolYArea(dto.Rol, dto.Area ?? actual.Area, solicitante);
         ProtegerAdminPrincipal(actual, rol);
 
-        return await _usuarioRepo.UpdateAsync(id, new CreateUsuarioDto
+        var actualizado = await _usuarioRepo.UpdateAsync(id, new CreateUsuarioDto
         {
             Nombre = actual.Nombre,
             Username = actual.Username,
@@ -105,6 +106,11 @@ public partial class UsuarioAdminService
             TrabajadorId = dto.TrabajadorId ?? actual.TrabajadorId,
             MetodoContacto = actual.MetodoContacto
         });
+
+        // Con otro rol o área, sus permisos cambian: se cierran sus sesiones abiertas al instante
+        if (actualizado && (rol != actual.Rol || area != actual.Area))
+            await _usuarioRepo.RevocarSesionesAsync(id);
+        return actualizado;
     }
 
     /// <summary>Edición del usuario, con opción de cambiar contraseña. Un jefe solo edita usuarios de su área.</summary>
@@ -130,7 +136,7 @@ public partial class UsuarioAdminService
         var (rol, area) = ResolverRolYArea(dto.Rol, dto.Area ?? actual.Area, solicitante);
         ProtegerAdminPrincipal(actual, rol);
 
-        return await _usuarioRepo.UpdateAsync(id, new CreateUsuarioDto
+        var actualizado = await _usuarioRepo.UpdateAsync(id, new CreateUsuarioDto
         {
             Nombre = dto.Nombre.Trim(),
             Username = username,
@@ -141,6 +147,12 @@ public partial class UsuarioAdminService
             TrabajadorId = dto.TrabajadorId,
             MetodoContacto = dto.MetodoContacto?.Trim()
         });
+
+        // Nueva contraseña, rol o área: se cierran sus sesiones abiertas al instante.
+        // Si otro (Admin o jefe) le puso la contraseña, es temporal y deberá cambiarla al entrar.
+        if (actualizado && (cambiaPassword || rol != actual.Rol || area != actual.Area))
+            await _usuarioRepo.RevocarSesionesAsync(id, cambiaPassword ? solicitante.Id != id : null);
+        return actualizado;
     }
 
     /// <summary>Baja de usuario. Protege la cuenta 'admin'. Un jefe solo elimina usuarios de su área.</summary>
@@ -208,6 +220,7 @@ public partial class UsuarioAdminService
         Username = u.Username,
         Rol = u.Rol,
         Area = u.Area,
+        DebeCambiarPassword = u.DebeCambiarPassword,
         PuestoTrabajo = u.PuestoTrabajo,
         TrabajadorId = u.TrabajadorId,
         MetodoContacto = u.MetodoContacto

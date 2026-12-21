@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'models/proyecto_taller.dart';
+import 'services/api_client.dart';
 import 'services/notificaciones_service.dart';
+import 'services/sesion.dart';
+import 'utils/transiciones.dart';
 import 'utils/app_theme.dart';
 import 'views/login_screen.dart';
 import 'views/dashboard_screen.dart';
@@ -12,8 +15,27 @@ import 'views/almacen_screen.dart';
 import 'views/evaluacion_screen.dart';
 import 'views/proveedores_screen.dart';
 
+/// Navegador y mensajes globales: permiten regresar al login desde cualquier pantalla.
+final GlobalKey<NavigatorState> navegadorGlobal = GlobalKey<NavigatorState>();
+final GlobalKey<ScaffoldMessengerState> mensajesGlobal = GlobalKey<ScaffoldMessengerState>();
+bool _regresandoAlLogin = false;
+
+/// El servidor rechazó el token (usuario eliminado, otra contraseña, otro rol o área, o expiró):
+/// se cierra la sesión y se regresa al login. Varias peticiones pueden fallar a la vez: solo actúa una.
+void _sesionInvalida() {
+  if (_regresandoAlLogin || Sesion.modoDemo) return;
+  _regresandoAlLogin = true;
+  Sesion.cerrar();
+  navegadorGlobal.currentState?.pushAndRemoveUntil(rutaSuave(const LoginScreen()), (_) => false);
+  mensajesGlobal.currentState?.showSnackBar(
+    const SnackBar(content: Text('Tu sesión terminó: tu cuenta o tus permisos cambiaron. Vuelve a iniciar sesión.')),
+  );
+  Future.delayed(const Duration(seconds: 2), () => _regresandoAlLogin = false);
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ApiClient.alSesionInvalida = _sesionInvalida;
   runApp(const AutozenApp());
   // Notificaciones del teléfono (stock bajo, entregas próximas, recordatorios). En Windows no hace nada.
   await NotificacionesService.instancia.iniciar();
@@ -26,6 +48,8 @@ class AutozenApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Autösen',
+      navigatorKey: navegadorGlobal,
+      scaffoldMessengerKey: mensajesGlobal,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       initialRoute: '/',

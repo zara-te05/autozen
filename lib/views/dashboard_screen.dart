@@ -12,7 +12,9 @@ import 'compras_screen.dart';
 import 'departamentos_screen.dart'; 
 import 'proveedores_screen.dart';
 import '../services/tablero_store.dart';
+import '../utils/transiciones.dart';
 import '../widgets/animaciones.dart';
+import '../widgets/dialogo_cambiar_password.dart';
 import '../widgets/tablero_inicio.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -50,6 +52,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
       }
     });
+    // Contraseña temporal (alta o reseteo por el Admin o un jefe): se pide cambiarla antes de continuar
+    if (Sesion.debeCambiarPassword) {
+      Future.delayed(const Duration(milliseconds: 1100), () {
+        if (!mounted) return;
+        mostrarCambioPassword(
+          context,
+          obligatorio: true,
+          alCerrarSesion: () {
+            Sesion.cerrar();
+            Navigator.of(context).pushAndRemoveUntil(rutaSuave(const LoginScreen()), (route) => false);
+          },
+        );
+      });
+    }
   }
 
   // ----------------------------------------------------

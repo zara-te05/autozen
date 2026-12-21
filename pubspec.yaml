@@ -48,6 +48,8 @@ dependencies:
   open_filex: ^4.5.0
   # Tipografía Inter (se descarga la primera vez y queda en caché)
   google_fonts: ^6.2.1
+  # Compresión de fotos antes de subirlas (también en Windows, donde image_picker no las reduce)
+  image: ^4.3.0
 
 dev_dependencies:
   flutter_test:

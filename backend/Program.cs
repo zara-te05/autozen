@@ -94,6 +94,8 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
         ClockSkew = TimeSpan.Zero
     };
+    // Usuario eliminado, o con otra contraseña, rol o área: su token deja de servir al instante
+    options.Events = new JwtBearerEvents { OnTokenValidated = Sesiones.ValidarAsync };
 });
 
 // Todo endpoint requiere usuario autenticado salvo los marcados con [AllowAnonymous]
