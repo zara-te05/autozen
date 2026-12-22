@@ -52,6 +52,31 @@ public class ProyectoTallerDto
     public List<RefaccionCotizadaDto> Refacciones { get; set; } = [];
     public List<FotoProyectoDto> Fotos { get; set; } = [];
     public List<DocumentoProyectoDto> Documentos { get; set; } = [];
+    public List<TareaProyectoDto> Tareas { get; set; } = [];
+
+    /// <summary>Sube con cada cambio; la app la reenvía al guardar para detectar ediciones simultáneas.</summary>
+    public int Version { get; set; }
+}
+
+/// <summary>Renglón del checklist de un proyecto.</summary>
+public class TareaProyectoDto
+{
+    public int Id { get; set; }
+    public string Titulo { get; set; } = string.Empty;
+    public bool Completada { get; set; }
+    public string? CompletadaPor { get; set; }
+    public DateTime? FechaCompletada { get; set; }
+}
+
+public class CrearTareaRequest
+{
+    [Required(ErrorMessage = "Escribe la tarea."), MaxLength(200)]
+    public string Titulo { get; set; } = string.Empty;
+}
+
+public class MarcarTareaRequest
+{
+    public bool Completada { get; set; }
 }
 
 /// <summary>Crear (desde la Evaluación de Daños) o editar un proyecto.</summary>
@@ -86,6 +111,9 @@ public class GuardarProyectoRequest
 
     /// <summary>Al editar, null conserva las refacciones existentes.</summary>
     public List<RefaccionCotizadaDto>? Refacciones { get; set; }
+
+    /// <summary>Al editar: versión que se leyó. Si ya no es la vigente, alguien más lo modificó y se rechaza.</summary>
+    public int? Version { get; set; }
 }
 
 // =====================================================================
@@ -121,6 +149,12 @@ public class GuardarArticuloRequest
 
     [Range(0, 999999999, ErrorMessage = "La existencia no puede ser negativa.")]
     public decimal Existencia { get; set; }
+
+    /// <summary>
+    /// Al editar: la existencia que la app tenía en pantalla. Si no se cambió, no se toca el stock;
+    /// si se cambió pero alguien movió el almacén mientras tanto, se rechaza para no perder salidas.
+    /// </summary>
+    public decimal? ExistenciaAnterior { get; set; }
 
     [Range(0, 999999999, ErrorMessage = "El costo no puede ser negativo.")]
     public decimal CostoUnitario { get; set; }

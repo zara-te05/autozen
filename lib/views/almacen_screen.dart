@@ -67,6 +67,19 @@ class _AlmacenScreenState extends State<AlmacenScreen> with SingleTickerProvider
     super.dispose();
   }
 
+  /// Evita vales duplicados: mientras se guarda uno, el botón queda bloqueado.
+  bool _procesando = false;
+
+  Future<void> _unaVez(Future<void> Function() accion) async {
+    if (_procesando) return;
+    setState(() => _procesando = true);
+    try {
+      await accion();
+    } finally {
+      if (mounted) setState(() => _procesando = false);
+    }
+  }
+
   void _mensaje(String texto, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(texto), backgroundColor: error ? AppTheme.danger : AppTheme.success),
@@ -654,7 +667,7 @@ class _AlmacenScreenState extends State<AlmacenScreen> with SingleTickerProvider
                   ),
                 ],
                 const SizedBox(height: 18),
-                _botonPrincipal(texto: 'Generar vale de material', icono: Icons.receipt_long, onPressed: _generarValeMaterial),
+                _botonPrincipal(texto: 'Generar vale de material', icono: Icons.receipt_long, onPressed: _procesando ? null : () => _unaVez(_generarValeMaterial)),
               ],
             ),
           ),
@@ -813,7 +826,7 @@ class _AlmacenScreenState extends State<AlmacenScreen> with SingleTickerProvider
                   decoration: AppTheme.inputDecoration('Nombre del mecánico o responsable', icon: Icons.engineering_outlined),
                 ),
                 const SizedBox(height: 18),
-                _botonPrincipal(texto: 'Registrar préstamo', icono: Icons.outbox_outlined, onPressed: _prestarHerramienta),
+                _botonPrincipal(texto: 'Registrar préstamo', icono: Icons.outbox_outlined, onPressed: _procesando ? null : () => _unaVez(_prestarHerramienta)),
               ],
             ),
           ),

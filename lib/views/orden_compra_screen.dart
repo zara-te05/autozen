@@ -73,7 +73,8 @@ class _OrdenCompraScreenState extends State<OrdenCompraScreen> {
   bool _conIva = true;
   bool _guardando = false;
 
-  SolicitudCompra get _s => widget.solicitud;
+  /// La versión vigente: al recargar, el store crea objetos nuevos y el recibido quedaría como 'pendiente'.
+  SolicitudCompra get _s => _compras.porId(widget.solicitud.id) ?? widget.solicitud;
   /// Solo Compras y el Admin completan, aprueban o rechazan; los demás ven la solicitud en modo consulta.
   bool get _editable => _s.estado == EstadoSolicitud.pendiente && Sesion.editaCompras;
 
@@ -238,7 +239,6 @@ class _OrdenCompraScreenState extends State<OrdenCompraScreen> {
       ),
     );
     final texto = motivo.text;
-    motivo.dispose();
     if (confirmado != true) return;
     final error = await _compras.rechazar(_s, texto);
     if (!mounted) return;

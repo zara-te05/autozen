@@ -23,7 +23,8 @@ public sealed class DapperContext
             throw new InvalidOperationException(
                 "ConnectionStrings:DefaultConnection no está configurada. Configúrala con 'dotnet user-secrets' o la variable de entorno ConnectionStrings__DefaultConnection.");
         }
-        _connectionString = connectionString;
+        // now() y las fechas por defecto de la base usan la hora del taller, no la del servidor
+        _connectionString = new NpgsqlConnectionStringBuilder(connectionString) { Timezone = HoraTaller.Zona }.ConnectionString;
 
         DefaultTypeMap.MatchNamesWithUnderscores = true;
     }

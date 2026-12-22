@@ -31,19 +31,46 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
   final ProyectosStore _store = ProyectosStore.instancia;
   final AlmacenStore _almacen = AlmacenStore.instancia;
 
-  final List<Map<String, dynamic>> _tareas = [
-    {'titulo': 'Inspección de daños estructurales en chasis', 'completado': true},
-    {'titulo': 'Desmontaje de componentes afectados', 'completado': true},
-    {'titulo': 'Soldadura especializada en soporte de eje', 'completado': false},
-    {'titulo': 'Instalación de kit de embrague y filtros', 'completado': false},
-    {'titulo': 'Pruebas de frenos y pulido de pintura', 'completado': false},
-  ];
-
   ProyectoTaller get _p => widget.proyecto;
 
   double get _progresoTareas {
-    if (_tareas.isEmpty) return 0.0;
-    return _tareas.where((t) => t['completado'] == true).length / _tareas.length;
+    if (_p.tareas.isEmpty) return 0.0;
+    return _p.tareas.where((t) => t.completada).length / _p.tareas.length;
+  }
+
+  bool _guardandoTarea = false;
+
+  Future<void> _cambiarChecklist(Future<String?> Function() accion) async {
+    if (_guardandoTarea) return;
+    setState(() => _guardandoTarea = true);
+    final error = await accion();
+    if (!mounted) return;
+    setState(() => _guardandoTarea = false);
+    if (error != null) _mostrarError(error);
+  }
+
+  Future<void> _agregarTarea() async {
+    String texto = '';
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nueva tarea'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 200,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (v) => texto = v,
+          onSubmitted: (_) => Navigator.pop(ctx, true),
+          decoration: AppTheme.inputDecoration('Ej. Soldar soporte de eje', icon: Icons.checklist),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Agregar')),
+        ],
+      ),
+    );
+    if (guardar != true || texto.trim().isEmpty || !mounted) return;
+    await _cambiarChecklist(() => _store.agregarTarea(_p, texto));
   }
 
   Future<void> _editar() async {
@@ -56,6 +83,7 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
   Future<void> _avanzarEtapa() async {
     if (_p.terminado) return;
     final bool esUltima = _p.etapaActual == _p.etapas.length - 1;
+    final int? version = _p.version;
     final String siguiente = esUltima ? 'Terminado' : _p.etapas[_p.etapaActual + 1].nombre;
 
     final confirmar = await ConfirmDialog.show(
@@ -67,7 +95,7 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
     );
     if (!confirmar || !mounted) return;
 
-    final error = await _store.avanzarEtapa(_p);
+    final error = await _store.avanzarEtapa(_p, version: version);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -114,10 +142,15 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
                       const SizedBox(height: 20),
                       _buildListaEtapas(),
                       const SizedBox(height: 20),
-                      _buildMaterialAsignado(),
-                      const SizedBox(height: 20),
-                      _buildCompras(),
-                      const SizedBox(height: 20),
+                      // Sin permiso para ver Almacén o Compras no se muestran: saldrían en cero y parecería que no hay nada
+                      if (Sesion.veAlmacen) ...[
+                        _buildMaterialAsignado(),
+                        const SizedBox(height: 20),
+                      ],
+                      if (Sesion.veCompras) ...[
+                        _buildCompras(),
+                        const SizedBox(height: 20),
+                      ],
                       if (_p.esAseguradora) ...[
                         DocumentosProyecto(proyecto: _p),
                         const SizedBox(height: 20),
@@ -294,7 +327,8 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
       children: [
         Icon(icono, size: 14, color: Colors.white70),
         const SizedBox(width: 4),
-        Text(texto, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+        // Flexible: en pantallas angostas el texto baja de renglón en vez de salirse
+        Flexible(child: Text(texto, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600))),
       ],
     );
   }
@@ -621,10 +655,22 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
   }
 
   Future<void> _agregarFoto(String ruta) async {
-    final error = await _store.agregarFoto(_p, ruta);
-    if (error != null) {
-      await FotosService.borrar(ruta);
-      _mostrarError(error);
+    while (true) {
+      final error = await _store.agregarFoto(_p, ruta);
+      if (error == null) return;
+      if (!mounted) return;
+      final reintentar = await ConfirmDialog.show(
+        context: context,
+        title: 'La foto no se subió',
+        message: '$error Si no reintentas, la foto se descarta.',
+        confirmText: 'Reintentar',
+        cancelText: 'Descartar foto',
+        icon: Icons.cloud_off_outlined,
+      );
+      if (!reintentar) {
+        await FotosService.borrar(ruta);
+        return;
+      }
     }
   }
 
@@ -688,59 +734,75 @@ class _DetalleProyectoScreenState extends State<DetalleProyectoScreen> {
 
   Widget _buildChecklist() {
     final double progreso = _progresoTareas;
-    final int pct = (progreso * 100).toInt();
+    final int pct = (progreso * 100).round();
+    final bool editable = !_p.archivado && Sesion.editaProyectos;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(child: Text('Checklist de tareas', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15))),
-            Text('$pct% completado', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: LinearProgressIndicator(
-            value: progreso,
-            minHeight: 8,
-            backgroundColor: Colors.grey.shade200,
-            valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.primary),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.border),
-            boxShadow: AppTheme.cardShadow,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (int i = 0; i < _tareas.length; i++) ...[
-                if (i > 0) const Divider(height: 1),
-                CheckboxListTile(
-                  value: _tareas[i]['completado'] as bool,
-                  activeColor: AppTheme.primary,
-                  onChanged: _p.archivado || !Sesion.editaProyectos ? null : (val) => setState(() => _tareas[i]['completado'] = val ?? false),
-                  title: Text(
-                    _tareas[i]['titulo'] as String,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: _tareas[i]['completado'] == true ? FontWeight.normal : FontWeight.w600,
-                      color: _tareas[i]['completado'] == true ? AppTheme.textMuted : AppTheme.textPrimary,
-                      decoration: _tareas[i]['completado'] == true ? TextDecoration.lineThrough : null,
+    return _buildTarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _encabezado('Checklist de tareas', derecha: _p.tareas.isEmpty ? null : '$pct% completado'),
+          const SizedBox(height: 10),
+          if (_p.tareas.isEmpty)
+            const Text('Aún no hay tareas para esta unidad.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12))
+          else ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: progreso,
+                minHeight: 8,
+                backgroundColor: Colors.grey.shade200,
+                valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.primary),
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final tarea in _p.tareas)
+              Row(
+                children: [
+                  Checkbox(
+                    value: tarea.completada,
+                    activeColor: AppTheme.primary,
+                    onChanged: editable && !_guardandoTarea
+                        ? (v) => _cambiarChecklist(() => _store.marcarTarea(_p, tarea, v ?? false))
+                        : null,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tarea.titulo,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: tarea.completada ? FontWeight.normal : FontWeight.w600,
+                            color: tarea.completada ? AppTheme.textMuted : AppTheme.textPrimary,
+                            decoration: tarea.completada ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                        if (tarea.completada && (tarea.completadaPor ?? '').isNotEmpty)
+                          Text('Completada por ${tarea.completadaPor}', style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                      ],
                     ),
                   ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
+                  if (editable)
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18, color: AppTheme.textMuted),
+                      tooltip: 'Quitar tarea',
+                      onPressed: _guardandoTarea ? null : () => _cambiarChecklist(() => _store.quitarTarea(_p, tarea)),
+                    ),
+                ],
+              ),
+          ],
+          if (editable) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _guardandoTarea ? null : _agregarTarea,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Agregar tarea'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

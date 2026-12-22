@@ -50,7 +50,7 @@ public class CompraService
             ProveedorId = dto.ProveedorId,
             NombrePiezasCotizadas = dto.NombrePiezasCotizadas.Trim(),
             CantidadPiezasCotizadas = dto.CantidadPiezasCotizadas,
-            FechaSolicitud = DateTime.UtcNow
+            FechaSolicitud = HoraTaller.Ahora
         };
 
         return await _solicitudRepo.CreateAsync(nuevaSolicitud);
@@ -109,7 +109,7 @@ public class CompraService
                 ProveedorId = dto.ProveedorId,
                 NombrePiezasCotizadas = dto.NombrePiezas.Trim(),
                 CantidadPiezasCotizadas = dto.CantidadPiezas,
-                FechaSolicitud = DateTime.Now
+                FechaSolicitud = HoraTaller.Ahora
             });
             var compra = await _compraRepo.CreateAsync(new CreateCompraDto
             {

@@ -13,4 +13,10 @@ public class Usuario
 
     /// <summary>Proyectos, Compras, Almacen o Evaluacion. Null para el Admin.</summary>
     public string? Area { get; set; }
+
+    /// <summary>Va dentro del token; si cambia en la base, los tokens anteriores dejan de servir.</summary>
+    public int VersionSesion { get; set; } = 1;
+
+    /// <summary>La contraseña es temporal (la puso el Admin o un jefe): el usuario debe cambiarla al entrar.</summary>
+    public bool DebeCambiarPassword { get; set; }
 }

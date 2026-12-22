@@ -107,7 +107,7 @@ class ProveedoresStore extends ChangeNotifier {
   }
 
   bool _nombreRepetido(String nombre, {Proveedor? excepto}) {
-    return _proveedores.any((p) => !identical(p, excepto) && p.nombre.trim().toLowerCase() == nombre.trim().toLowerCase());
+    return _proveedores.any((p) => p.id != excepto?.id && p.nombre.trim().toLowerCase() == nombre.trim().toLowerCase());
   }
 
   void _cargarEjemplos() {

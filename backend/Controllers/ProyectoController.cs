@@ -41,7 +41,8 @@ public class ProyectoController : ControllerBase
 
     [HttpPost("{id:int}/avanzar")]
     [Authorize(Roles = Edicion.Proyectos)]
-    public async Task<ActionResult<ProyectoTallerDto>> Avanzar(int id) => Ok(await _servicio.AvanzarEtapaAsync(id));
+    public async Task<ActionResult<ProyectoTallerDto>> Avanzar(int id, [FromQuery] int? version) =>
+        Ok(await _servicio.AvanzarEtapaAsync(id, version));
 
     [HttpPost("{id:int}/archivar")]
     [Authorize(Roles = Edicion.Proyectos)]
@@ -50,6 +51,32 @@ public class ProyectoController : ControllerBase
     [HttpPost("{id:int}/restaurar")]
     [Authorize(Roles = Edicion.Proyectos)]
     public async Task<ActionResult<ProyectoTallerDto>> Restaurar(int id) => Ok(await _servicio.CambiarArchivadoAsync(id, false));
+
+    /// <summary>Elimina definitivamente un proyecto archivado (solo Admin).</summary>
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = Roles.Admin)]
+    public async Task<IActionResult> Eliminar(int id)
+    {
+        await _servicio.EliminarAsync(id, User.FindFirstValue("nombre") is { Length: > 0 } nombre ? nombre : User.Identity?.Name);
+        return NoContent();
+    }
+
+    // ---------- Checklist ----------
+
+    [HttpPost("{id:int}/tareas")]
+    [Authorize(Roles = Edicion.Proyectos)]
+    public async Task<ActionResult<ProyectoTallerDto>> AgregarTarea(int id, [FromBody] CrearTareaRequest request) =>
+        Ok(await _servicio.AgregarTareaAsync(id, request.Titulo));
+
+    [HttpPut("{id:int}/tareas/{idTarea:int}")]
+    [Authorize(Roles = Edicion.Proyectos)]
+    public async Task<ActionResult<ProyectoTallerDto>> MarcarTarea(int id, int idTarea, [FromBody] MarcarTareaRequest request) =>
+        Ok(await _servicio.MarcarTareaAsync(id, idTarea, request.Completada,
+            User.FindFirstValue("nombre") is { Length: > 0 } nombre ? nombre : User.Identity?.Name));
+
+    [HttpDelete("{id:int}/tareas/{idTarea:int}")]
+    [Authorize(Roles = Edicion.Proyectos)]
+    public async Task<ActionResult<ProyectoTallerDto>> EliminarTarea(int id, int idTarea) => Ok(await _servicio.EliminarTareaAsync(id, idTarea));
 
     [HttpGet("{id:int}/fotos/{idFoto:int}")]
     public async Task<IActionResult> Foto(int id, int idFoto)

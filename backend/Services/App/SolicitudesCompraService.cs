@@ -153,7 +153,7 @@ public class SolicitudesCompraService
                 UsuarioId = usuarioId,
                 Descripcion = r.Descripcion.Trim(),
                 r.Cantidad,
-                Fecha = DateTime.Now,
+                Fecha = HoraTaller.Ahora,
                 Unidad = string.IsNullOrWhiteSpace(r.Unidad) ? "Pieza" : r.Unidad.Trim(),
                 Notas = r.Notas?.Trim(),
                 SolicitadoPor = nombreUsuario,
@@ -180,10 +180,16 @@ public class SolicitudesCompraService
 
         decimal subtotal = r.Partidas.Sum(p => Math.Max(0, p.Unidades * p.Precio - p.Descuento));
         decimal total = Math.Round(subtotal + Math.Round(subtotal * r.TasaIva, 2), 2);
-        var fecha = (r.Fecha ?? DateTime.Now).Date;
+        var fecha = (r.Fecha ?? HoraTaller.Ahora).Date;
 
         await _db.EnTransaccionAsync(async () =>
         {
+            // Se aparta primero la solicitud: si dos personas aprueban a la vez, solo una genera la orden
+            var apartada = await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+                "UPDATE SOLICITUD_COMPRA SET estado = 'Aprobada', proveedor_id = @ProveedorId WHERE id_solicitud_compra = @Id AND estado = 'Pendiente';",
+                new { Id = id, r.ProveedorId }, transaction: tx));
+            if (apartada == 0) throw new ConflictoException("La solicitud ya fue atendida.");
+
             int compraId = await _db.RunAsync((cn, tx) => cn.QuerySingleAsync<int>(
                 @"INSERT INTO COMPRA (solicitud_compra_id, operacion_id, ""nombrePiezas"", ""cantidadPiezas"", ""costoPiezas"",
                                       fecha, fecha_entrega, condiciones, via_embarque, consignatario, tasa_iva, observaciones)
@@ -217,10 +223,6 @@ public class SolicitudesCompraService
                     new { CompraId = compraId, Orden = i, Articulo = p.Articulo?.Trim(), Nombre = p.Nombre.Trim(), Unidad = p.Unidad, p.Unidades, p.Precio, p.Descuento },
                     transaction: tx));
             }
-
-            await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
-                "UPDATE SOLICITUD_COMPRA SET estado = 'Aprobada', proveedor_id = @ProveedorId WHERE id_solicitud_compra = @Id;",
-                new { Id = id, r.ProveedorId }, transaction: tx));
             return true;
         });
 
@@ -248,6 +250,6 @@ public class SolicitudesCompraService
     {
         var solicitud = await ObtenerAsync(id);
         if (solicitud.Estado == "Aprobada") throw new ConflictoException("Una solicitud aprobada no se puede eliminar.");
-        await _db.RunAsync((cn, tx) => cn.ExecuteAsync("DELETE FROM SOLICITUD_COMPRA WHERE id_solicitud_compra = @Id;", new { Id = id }, transaction: tx));
+        await _db.RunAsync((cn, tx) => cn.ExecuteAsync("DELETE FROM SOLICITUD_COMPRA WHERE id_solicitud_compra = @Id AND estado <> 'Aprobada';", new { Id = id }, transaction: tx));
     }
 }

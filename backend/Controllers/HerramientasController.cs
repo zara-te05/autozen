@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Autozen.Api.DTOs;
 using Autozen.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -14,6 +15,8 @@ public class HerramientasController : ControllerBase
     private readonly HerramientasService _servicio;
 
     public HerramientasController(HerramientasService servicio) => _servicio = servicio;
+
+    private string? Usuario => User.FindFirstValue("nombre") is { Length: > 0 } nombre ? nombre : User.Identity?.Name;
 
     [HttpGet]
     public async Task<ActionResult<List<ValeHerramientaDto>>> Listar([FromQuery] int? proyectoId) => Ok(await _servicio.ListarAsync(proyectoId));
@@ -32,7 +35,7 @@ public class HerramientasController : ControllerBase
     [Authorize(Roles = Edicion.ValesAlmacen)]
     public async Task<IActionResult> Eliminar(int id)
     {
-        await _servicio.EliminarAsync(id);
+        await _servicio.EliminarAsync(id, Usuario);
         return NoContent();
     }
 }

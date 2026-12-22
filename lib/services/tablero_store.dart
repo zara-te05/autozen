@@ -324,6 +324,15 @@ class TableroStore extends ChangeNotifier {
     });
   }
 
+  /// Deja el tablero vacío (antes de cargar los datos reales).
+  void vaciar() {
+    _entregas.clear();
+    _ocultosDemo.clear();
+    _coordinacion.clear();
+    _anuncios.clear();
+    notifyListeners();
+  }
+
   void reiniciarDemo() {
     _entregas.clear();
     _ocultosDemo.clear();

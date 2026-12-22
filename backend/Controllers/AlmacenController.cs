@@ -16,6 +16,8 @@ public class AlmacenController : ControllerBase
 
     public AlmacenController(AlmacenService servicio) => _servicio = servicio;
 
+    private string? Usuario => User.FindFirstValue("nombre") is { Length: > 0 } nombre ? nombre : User.Identity?.Name;
+
     // ---------- Artículos ----------
 
     [HttpGet("articulos")]
@@ -105,7 +107,7 @@ public class AlmacenController : ControllerBase
     [Authorize(Roles = Edicion.ValesAlmacen)]
     public async Task<IActionResult> CancelarValeMaterial(int id)
     {
-        await _servicio.CancelarValeMaterialAsync(id);
+        await _servicio.CancelarValeMaterialAsync(id, Usuario);
         return NoContent();
     }
 }

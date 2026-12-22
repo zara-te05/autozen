@@ -88,6 +88,9 @@ class _ProyectosScreenState extends State<ProyectosScreen> with SingleTickerProv
           ? SnackBar(content: Text(error), backgroundColor: AppTheme.danger)
           : SnackBar(
               content: Text('"${proyecto.nombreCamion}" se movió a Proyectos Archivados.'),
+              // Con botón, Flutter lo dejaría fijo en pantalla: se cierra solo a los 6 segundos
+              persist: false,
+              duration: const Duration(seconds: 6),
               action: SnackBarAction(label: 'Deshacer', onPressed: () => _store.restaurar(proyecto)),
             ),
     );
@@ -99,6 +102,28 @@ class _ProyectosScreenState extends State<ProyectosScreen> with SingleTickerProv
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(error ?? '"${proyecto.nombreCamion}" volvió a proyectos activos.'),
+        backgroundColor: error == null ? AppTheme.success : AppTheme.danger,
+      ),
+    );
+  }
+
+  Future<void> _eliminar(ProyectoTaller proyecto) async {
+    final int archivos = proyecto.fotos.length + proyecto.documentos.length;
+    final confirmar = await ConfirmDialog.show(
+      context: context,
+      title: 'Eliminar definitivamente',
+      message: '"${proyecto.nombreCamion}" (${proyecto.placa}) se eliminará${archivos == 0 ? '' : ' junto con sus $archivos foto(s) y PDF(s)'}. '
+          'Esto NO se puede deshacer. Sus vales y compras se conservan en el historial.',
+      confirmText: 'Sí, eliminar',
+      isDestructive: true,
+      icon: Icons.delete_forever_outlined,
+    );
+    if (!confirmar || !mounted) return;
+    final error = await _store.eliminar(proyecto);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error ?? '"${proyecto.nombreCamion}" se eliminó definitivamente.'),
         backgroundColor: error == null ? AppTheme.success : AppTheme.danger,
       ),
     );
@@ -325,12 +350,19 @@ class _ProyectosScreenState extends State<ProyectosScreen> with SingleTickerProv
               const SizedBox(width: 4),
               if (!Sesion.editaProyectos)
                 const SizedBox.shrink()
-              else if (proyecto.archivado)
+              else if (proyecto.archivado) ...[
                 IconButton(
                   icon: const Icon(Icons.restore, color: AppTheme.textSecondary),
                   tooltip: 'Restaurar a activos',
                   onPressed: () => _restaurar(proyecto),
-                )
+                ),
+                if (Sesion.eliminaProyectos)
+                  IconButton(
+                    icon: const Icon(Icons.delete_forever_outlined, color: AppTheme.danger),
+                    tooltip: 'Eliminar definitivamente',
+                    onPressed: () => _eliminar(proyecto),
+                  ),
+              ]
               else
                 IconButton(
                   icon: const Icon(Icons.delete_outline, color: AppTheme.textMuted),
@@ -359,7 +391,7 @@ class _ProyectosScreenState extends State<ProyectosScreen> with SingleTickerProv
                   label: proyecto.diasParaEntrega == 0 ? 'SE ENTREGA HOY' : 'ENTREGA EN ${proyecto.diasParaEntrega}d',
                   type: BadgeType.warning,
                 ),
-              _buildDato(Icons.payments_outlined, '${formatearDinero(AlmacenStore.instancia.totalInvertido(proyecto.id))} invertido'),
+              if (Sesion.veAlmacen) _buildDato(Icons.payments_outlined, '${formatearDinero(AlmacenStore.instancia.totalInvertido(proyecto.id))} invertido'),
               if (proyecto.fotos.isNotEmpty) _buildDato(Icons.photo_library_outlined, '${proyecto.fotos.length} fotos'),
             ],
           ),
@@ -399,7 +431,7 @@ class _ProyectosScreenState extends State<ProyectosScreen> with SingleTickerProv
       children: [
         Icon(icono, size: 14, color: AppTheme.textSecondary),
         const SizedBox(width: 4),
-        Text(texto, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+        Flexible(child: Text(texto, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600))),
       ],
     );
   }

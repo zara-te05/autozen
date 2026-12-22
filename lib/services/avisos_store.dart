@@ -29,7 +29,7 @@ class Aviso {
 /// Esquema híbrido para no cargar al backend:
 /// - Los **eventos** (proyecto nuevo o editado, compra solicitada o aprobada) los registra el backend
 ///   para los roles que corresponden; la app los consulta al iniciar sesión, al volver a abrirla
-///   y cada 5 minutos mientras está abierta, con un solo GET que solo trae lo nuevo.
+///   y cada 5 minutos mientras está abierta, junto con el resto de los datos (ver Sesion.refrescar).
 /// - Lo que se puede **calcular** con los datos que la app ya tiene (stock bajo, retrasos, entregas,
 ///   herramientas sin devolver) lo calcula el teléfono: ver [NotificacionesService].
 class AvisosStore extends ChangeNotifier {
@@ -98,7 +98,7 @@ class AvisosStore extends ChangeNotifier {
 
   void iniciarSondeo() {
     _sondeo?.cancel();
-    _sondeo = Timer.periodic(const Duration(minutes: 5), (_) => cargar());
+    _sondeo = Timer.periodic(const Duration(minutes: 5), (_) => Sesion.refrescar());
   }
 
   void reiniciarDemo() {

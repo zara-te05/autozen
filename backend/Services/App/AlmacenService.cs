@@ -122,17 +122,44 @@ public class AlmacenService
             return await ObtenerArticuloAsync(nuevoId);
         }
 
-        var actual = await ObtenerArticuloAsync(id.Value);
-        if (actual.Tipo != tipo && await PrestamosAbiertosAsync(id.Value) > 0)
-            throw new ConflictoException("No se puede cambiar el tipo: hay herramientas de este artículo prestadas.");
+        await _db.EnTransaccionAsync(async () =>
+        {
+            // Fila bloqueada: ningún vale puede mover la existencia mientras se guarda
+            var actual = await BloquearArticuloAsync(id.Value);
+            if (actual.Tipo != tipo && await PrestamosAbiertosAsync(id.Value) > 0)
+                throw new ConflictoException("No se puede cambiar el tipo: hay herramientas de este artículo prestadas.");
 
-        await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
-            @"UPDATE ALMACEN SET ""nombrePieza"" = @Nombre, ""cantidadStock"" = @Existencia, ""costoPiezas"" = @CostoUnitario,
-                  categoria_id = @CategoriaId, tipo_articulo = @Tipo, unidad_medida = @Unidad
-              WHERE id_almacen = @Id AND activo;",
-            parametros, transaction: tx));
+            // La app manda la existencia que tenía en pantalla. Si no la cambiaron, se respeta la actual;
+            // si la cambiaron sobre un dato viejo, se rechaza en vez de borrar las salidas que hubo mientras tanto.
+            var existencia = r.Existencia;
+            if (r.ExistenciaAnterior is { } anterior)
+            {
+                if (r.Existencia == anterior) existencia = actual.Existencia;
+                else if (anterior != actual.Existencia)
+                    throw new ConflictoException($"La existencia cambió mientras editabas: ahora hay {actual.Existencia:0.###} {actual.Unidad}. Actualiza los datos y vuelve a intentarlo.");
+            }
+
+            await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+                @"UPDATE ALMACEN SET ""nombrePieza"" = @Nombre, ""cantidadStock"" = @Existencia, ""costoPiezas"" = @CostoUnitario,
+                      categoria_id = @CategoriaId, tipo_articulo = @Tipo, unidad_medida = @Unidad
+                  WHERE id_almacen = @Id AND activo;",
+                new { Id = id, Nombre = nombre, r.CategoriaId, Tipo = tipo, Unidad = unidad, Existencia = existencia, r.CostoUnitario },
+                transaction: tx));
+
+            // Kardex: el ajuste manual de existencia también queda registrado
+            var diferencia = existencia - actual.Existencia;
+            if (diferencia != 0)
+                await RegistrarMovimientoAsync(id.Value, null, diferencia > 0 ? "Entrada" : "Salida", Math.Abs(diferencia));
+            return true;
+        });
         return await ObtenerArticuloAsync(id.Value);
     }
+
+    private Task<int> RegistrarMovimientoAsync(int articuloId, int? valeId, string tipo, decimal cantidad) =>
+        _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+            @"INSERT INTO MOVIMIENTO_ALMACEN (almacen_id, solicitud_almacen_id, ""tipoMovimiento"", cantidad, ""fechaMovimiento"")
+              VALUES (@ArticuloId, @ValeId, @Tipo, @Cantidad, @Fecha);",
+            new { ArticuloId = articuloId, ValeId = valeId, Tipo = tipo, Cantidad = cantidad, Fecha = HoraTaller.Ahora }, transaction: tx));
 
     /// <summary>Oculta el artículo del catálogo; los vales registrados se conservan.</summary>
     public async Task EliminarArticuloAsync(int id)
@@ -215,7 +242,7 @@ public class AlmacenService
                JOIN ALMACEN a ON a.id_almacen = sa.almacen_id
                JOIN OPERACIONES o ON o.id_operacion = sa.operacion_id
                JOIN CAMION c ON c.id_camion = o.camion_id
-               WHERE (@ProyectoId::int IS NULL OR sa.operacion_id = @ProyectoId)
+               WHERE NOT sa.cancelado AND (@ProyectoId::int IS NULL OR sa.operacion_id = @ProyectoId)
                ORDER BY sa.id_solicitud_almacen DESC;",
             new { ProyectoId = proyectoId }, transaction: tx));
 
@@ -248,7 +275,7 @@ public class AlmacenService
             await ValidarProyectoActivoAsync(r.ProyectoId);
             await DescontarAsync(articulo, r.Cantidad);
 
-            var fecha = DateTime.Now;
+            var fecha = HoraTaller.Ahora;
             int valeId = await _db.RunAsync((cn, tx) => cn.QuerySingleAsync<int>(
                 @"INSERT INTO SOLICITUD_ALMACEN (almacen_id, operacion_id, ""cantidadSolicitada"", ""fechaSolicitud"", costo_unitario, entregado_a)
                   VALUES (@ArticuloId, @ProyectoId, @Cantidad, @Fecha, @Costo, @EntregadoA) RETURNING id_solicitud_almacen;",
@@ -266,21 +293,24 @@ public class AlmacenService
         return (await ListarValesMaterialAsync(r.ProyectoId)).First(v => v.Id == id);
     }
 
-    /// <summary>Cancela el vale: el material regresa al almacén y deja de contar en el proyecto.</summary>
-    public async Task CancelarValeMaterialAsync(int id)
+    /// <summary>Cancela el vale: el material regresa al almacén y deja de contar en el proyecto.
+    /// El registro se conserva con quién lo canceló.</summary>
+    public async Task CancelarValeMaterialAsync(int id, string? usuario)
     {
         await _db.EnTransaccionAsync(async () =>
         {
             var vale = await _db.RunAsync((cn, tx) => cn.QueryFirstOrDefaultAsync<SalidaRow>(
-                @"SELECT almacen_id AS AlmacenId, ""cantidadSolicitada"" AS Cantidad FROM SOLICITUD_ALMACEN WHERE id_solicitud_almacen = @Id FOR UPDATE;",
+                @"SELECT almacen_id AS AlmacenId, ""cantidadSolicitada"" AS Cantidad FROM SOLICITUD_ALMACEN WHERE id_solicitud_almacen = @Id AND NOT cancelado FOR UPDATE;",
                 new { Id = id }, transaction: tx));
             if (vale is null) throw new NoEncontradoException("El vale no existe.");
 
             await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
                 @"UPDATE ALMACEN SET ""cantidadStock"" = COALESCE(""cantidadStock"", 0) + @Cantidad WHERE id_almacen = @AlmacenId;",
                 new { vale.AlmacenId, vale.Cantidad }, transaction: tx));
-            await _db.RunAsync((cn, tx) => cn.ExecuteAsync("DELETE FROM MOVIMIENTO_ALMACEN WHERE solicitud_almacen_id = @Id;", new { Id = id }, transaction: tx));
-            await _db.RunAsync((cn, tx) => cn.ExecuteAsync("DELETE FROM SOLICITUD_ALMACEN WHERE id_solicitud_almacen = @Id;", new { Id = id }, transaction: tx));
+            await RegistrarMovimientoAsync(vale.AlmacenId, id, "Entrada", vale.Cantidad);
+            await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+                "UPDATE SOLICITUD_ALMACEN SET cancelado = TRUE, cancelado_por = @Usuario, fecha_cancelacion = @Fecha WHERE id_solicitud_almacen = @Id;",
+                new { Id = id, Usuario = usuario, Fecha = HoraTaller.Ahora }, transaction: tx));
             return true;
         });
     }
@@ -319,7 +349,7 @@ public class AlmacenService
                 TipoUnidad = r.TipoUnidad?.Trim(),
                 NumeroUnidad = string.IsNullOrWhiteSpace(r.NumeroUnidad) ? "S/N" : r.NumeroUnidad.Trim(),
                 Objetos = r.Objetos.Trim(),
-                FechaIngreso = r.FechaIngreso == default ? DateTime.Now : r.FechaIngreso,
+                FechaIngreso = r.FechaIngreso == default ? HoraTaller.Ahora : r.FechaIngreso,
                 Operador = r.Operador.Trim(),
                 r.Firma,
                 UsuarioId = usuarioId,
@@ -334,7 +364,7 @@ public class AlmacenService
               RETURNING id_resguardo AS Id, empresa AS Empresa, tipo_unidad AS TipoUnidad, numero_unidad AS NumeroUnidad, objetos AS Objetos,
                         fecha_ingreso AS FechaIngreso, operador AS Operador, firma AS Firma, fecha_salida AS FechaSalida,
                         entregado_a AS EntregadoA, notas_salida AS NotasSalida;",
-            new { Id = id, Fecha = DateTime.Now, EntregadoA = r.EntregadoA.Trim(), Notas = r.Notas?.Trim() }, transaction: tx));
+            new { Id = id, Fecha = HoraTaller.Ahora, EntregadoA = r.EntregadoA.Trim(), Notas = r.Notas?.Trim() }, transaction: tx));
         return resultado ?? throw new ConflictoException("El registro no existe o ya tiene salida.");
     }
 

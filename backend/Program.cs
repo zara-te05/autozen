@@ -51,6 +51,7 @@ builder.Services.AddScoped<IValeSalidaRepository, ValeSalidaRepository>();
 
 // Services
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddSingleton<IntentosLogin>();
 builder.Services.AddScoped<UsuarioAdminService>();
 builder.Services.AddScoped<CompraService>();
 builder.Services.AddScoped<CompraPdfService>();
@@ -94,6 +95,8 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
         ClockSkew = TimeSpan.Zero
     };
+    // Usuario eliminado, o con otra contraseña, rol o área: su token deja de servir al instante
+    options.Events = new JwtBearerEvents { OnTokenValidated = Sesiones.ValidarAsync };
 });
 
 // Todo endpoint requiere usuario autenticado salvo los marcados con [AllowAnonymous]
@@ -114,7 +117,8 @@ builder.Services.AddAuthorization(options =>
     }
 });
 
-// Rate limiting: máximo 5 intentos de login por minuto por IP
+// Rate limiting por IP: tope amplio porque todo el taller comparte la misma IP pública.
+// El freno fino contra adivinar contraseñas (por usuario) está en IntentosLogin.
 builder.Services.AddRateLimiter(options =>
 {
     options.AddPolicy(Politicas.Login, httpContext =>
@@ -122,7 +126,7 @@ builder.Services.AddRateLimiter(options =>
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 5,
+                PermitLimit = 60,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
@@ -198,10 +202,10 @@ else
 
 app.UseCors("Frontend");
 
-app.UseRateLimiter();
-
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous();

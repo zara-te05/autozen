@@ -10,4 +10,5 @@ public class CreateUsuarioDto
     public string? PuestoTrabajo { get; set; } = default!;
     public string? MetodoContacto { get; set; } = default!;
     public string? Area { get; set; }
+    public bool DebeCambiarPassword { get; set; }
 }

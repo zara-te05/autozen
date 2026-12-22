@@ -20,7 +20,7 @@ public static class AdminInicial
         var context = scope.ServiceProvider.GetRequiredService<DapperContext>();
 
         bool hayAdmin = await context.RunAsync((connection, tx) =>
-            connection.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM USUARIO WHERE rol = @Rol);", new { Rol = Roles.Admin }, transaction: tx));
+            connection.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM USUARIO WHERE rol = @Rol AND activo);", new { Rol = Roles.Admin }, transaction: tx));
         if (hayAdmin)
             return;
 

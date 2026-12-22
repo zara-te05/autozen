@@ -230,7 +230,7 @@ class _ComprasScreenState extends State<ComprasScreen> with SingleTickerProvider
         children: [
           Icon(icono, size: 13, color: AppTheme.textSecondary),
           const SizedBox(width: 4),
-          Text(texto, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+          Flexible(child: Text(texto, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600))),
         ],
       );
 }

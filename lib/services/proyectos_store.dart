@@ -105,7 +105,7 @@ class ProyectosStore extends ChangeNotifier {
       String? motivo;
       for (final ruta in borrador.fotos) {
         try {
-          final foto = await _api.subirArchivo('/Proyecto/${creado.serverId}/fotos', ruta);
+          final foto = await _subirFoto(creado, ruta);
           creado.fotos.add((foto as Map)['url'] as String);
           await FotosService.borrar(ruta); // ya está en el servidor
         } on ApiException catch (e) {
@@ -124,10 +124,25 @@ class ProyectosStore extends ChangeNotifier {
     }
   }
 
+  /// Sube una foto y reintenta si falla la conexión: una foto tomada con la app no queda en la galería del teléfono.
+  Future<dynamic> _subirFoto(ProyectoTaller proyecto, String ruta) async {
+    for (int intento = 1; ; intento++) {
+      try {
+        return await _api.subirArchivo('/Proyecto/${proyecto.serverId}/fotos', ruta);
+      } on ApiException catch (e) {
+        if (intento >= 3 || !(e.sinConexion || e.status >= 500)) rethrow;
+        await Future<void>.delayed(Duration(seconds: 2 * intento));
+      }
+    }
+  }
+
   /// Guarda los cambios de [cambios] (copia editada) en [original].
   Future<String?> actualizarProyecto(ProyectoTaller original, ProyectoTaller cambios) async {
     if (Sesion.modoDemo) {
-      original.copiarDe(cambios..serverId = original.serverId);
+      original.copiarDe(cambios
+        ..serverId = original.serverId
+        ..tareas = original.tareas
+        ..documentos = original.documentos);
       AvisosStore.instancia.registrarLocal(
         tipo: 'proyecto_editado',
         titulo: 'Se editó un proyecto',
@@ -158,14 +173,32 @@ class ProyectosStore extends ChangeNotifier {
     return _ejecutar(proyecto, () => _api.post('/Proyecto/${proyecto.serverId}/restaurar'));
   }
 
-  Future<String?> avanzarEtapa(ProyectoTaller proyecto) async {
+  /// Elimina definitivamente un proyecto archivado (solo Admin). El servidor borra también sus fotos y PDFs.
+  Future<String?> eliminar(ProyectoTaller proyecto) async {
+    if (!proyecto.archivado) return 'Solo se pueden eliminar proyectos archivados.';
+    if (!Sesion.modoDemo) {
+      try {
+        await _api.delete('/Proyecto/${proyecto.serverId}');
+      } on ApiException catch (e) {
+        if (e.status == 405) return 'El servidor todavía no tiene esta función: falta publicar la versión nueva del backend.';
+        // 404: alguien más ya lo eliminó, solo falta quitarlo de la lista
+        if (e.status != 404) return e.mensaje;
+      }
+    }
+    _proyectos.removeWhere((p) => p.id == proyecto.id);
+    notifyListeners();
+    return null;
+  }
+
+  /// [version]: la que se veía al confirmar. Si alguien más ya avanzó la etapa, el servidor no avanza otra.
+  Future<String?> avanzarEtapa(ProyectoTaller proyecto, {int? version}) async {
     if (proyecto.terminado) return null;
     if (Sesion.modoDemo) {
       proyecto.etapaActual++;
       notifyListeners();
       return null;
     }
-    return _ejecutar(proyecto, () => _api.post('/Proyecto/${proyecto.serverId}/avanzar'));
+    return _ejecutar(proyecto, () => _api.post('/Proyecto/${proyecto.serverId}/avanzar${version == null ? '' : '?version=$version'}'));
   }
 
   Future<String?> agregarFoto(ProyectoTaller proyecto, String rutaLocal) async {
@@ -175,7 +208,7 @@ class ProyectosStore extends ChangeNotifier {
       return null;
     }
     try {
-      final foto = await _api.subirArchivo('/Proyecto/${proyecto.serverId}/fotos', rutaLocal);
+      final foto = await _subirFoto(proyecto, rutaLocal);
       proyecto.fotos.add((foto as Map)['url'] as String);
       await FotosService.borrar(rutaLocal);
       notifyListeners();
@@ -199,6 +232,40 @@ class ProyectosStore extends ChangeNotifier {
     proyecto.fotos.remove(ruta);
     notifyListeners();
     return null;
+  }
+
+  // ------------------------------------------------------------------ Checklist
+
+  Future<String?> agregarTarea(ProyectoTaller proyecto, String titulo) async {
+    final limpio = titulo.trim();
+    if (limpio.isEmpty) return 'Escribe la tarea.';
+    if (Sesion.modoDemo) {
+      final id = proyecto.tareas.fold<int>(0, (m, t) => t.id > m ? t.id : m) + 1;
+      proyecto.tareas = [...proyecto.tareas, TareaProyecto(id: id, titulo: limpio)];
+      notifyListeners();
+      return null;
+    }
+    return _ejecutar(proyecto, () => _api.post('/Proyecto/${proyecto.serverId}/tareas', {'titulo': limpio}));
+  }
+
+  Future<String?> marcarTarea(ProyectoTaller proyecto, TareaProyecto tarea, bool completada) async {
+    if (Sesion.modoDemo) {
+      tarea
+        ..completada = completada
+        ..completadaPor = completada ? Sesion.nombre : null;
+      notifyListeners();
+      return null;
+    }
+    return _ejecutar(proyecto, () => _api.put('/Proyecto/${proyecto.serverId}/tareas/${tarea.id}', {'completada': completada}));
+  }
+
+  Future<String?> quitarTarea(ProyectoTaller proyecto, TareaProyecto tarea) async {
+    if (Sesion.modoDemo) {
+      proyecto.tareas = proyecto.tareas.where((t) => t.id != tarea.id).toList();
+      notifyListeners();
+      return null;
+    }
+    return _ejecutar(proyecto, () => _api.delete('/Proyecto/${proyecto.serverId}/tareas/${tarea.id}'));
   }
 
   // ------------------------------------------------------------------ PDFs de la aseguradora
@@ -244,6 +311,7 @@ class ProyectosStore extends ChangeNotifier {
       notifyListeners();
       return null;
     } on ApiException catch (e) {
+      if (e.status == 409) await cargar(); // Alguien más lo cambió: se muestran los datos vigentes
       return e.mensaje;
     }
   }

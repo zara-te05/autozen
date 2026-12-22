@@ -23,7 +23,10 @@ public class UsuarioController : ControllerBase
         _usuarioAdminService = usuarioAdminService;
     }
 
-    private Solicitante Solicitante => new(User.FindFirstValue(ClaimTypes.Role) ?? Roles.Usuario, User.FindFirstValue(Areas.Claim));
+    private Solicitante Solicitante => new(
+        User.FindFirstValue(ClaimTypes.Role) ?? Roles.Usuario,
+        User.FindFirstValue(Areas.Claim),
+        int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id) ? id : null);
 
     [HttpGet]
     public async Task<IActionResult> GetAll() => Ok(await _usuarioAdminService.GetAllAsync(Solicitante));

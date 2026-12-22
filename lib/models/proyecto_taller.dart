@@ -62,6 +62,23 @@ class DocumentoProyecto {
       );
 }
 
+/// Renglón del checklist de un proyecto.
+class TareaProyecto {
+  final int id;
+  final String titulo;
+  bool completada;
+  String? completadaPor;
+
+  TareaProyecto({required this.id, required this.titulo, this.completada = false, this.completadaPor});
+
+  factory TareaProyecto.fromJson(Map<String, dynamic> j) => TareaProyecto(
+        id: (j['id'] as num).toInt(),
+        titulo: j['titulo'] as String? ?? '',
+        completada: j['completada'] as bool? ?? false,
+        completadaPor: j['completadaPor'] as String?,
+      );
+}
+
 class ProyectoTaller {
   /// Código que se muestra (PC-001, PA-002).
   final String id;
@@ -102,6 +119,12 @@ class ProyectoTaller {
   /// PDFs de la aseguradora.
   List<DocumentoProyecto> documentos;
 
+  /// Checklist del proyecto.
+  List<TareaProyecto> tareas;
+
+  /// Versión leída del servidor: sirve para no pisar los cambios que otra persona hizo mientras tanto.
+  int? version;
+
   ProyectoTaller({
     required this.id,
     required this.tipo,
@@ -122,9 +145,12 @@ class ProyectoTaller {
     List<RefaccionCotizada>? refaccionesCotizadas,
     List<String>? fotos,
     List<DocumentoProyecto>? documentos,
+    List<TareaProyecto>? tareas,
+    this.version,
   })  : refaccionesCotizadas = refaccionesCotizadas ?? [],
         fotos = fotos ?? [],
-        documentos = documentos ?? [];
+        documentos = documentos ?? [],
+        tareas = tareas ?? [];
 
   factory ProyectoTaller.fromJson(Map<String, dynamic> j) {
     List<Map<String, dynamic>> lista(String clave) =>
@@ -151,6 +177,8 @@ class ProyectoTaller {
       refaccionesCotizadas: lista('refacciones').map(RefaccionCotizada.fromJson).toList(),
       fotos: lista('fotos').map((f) => f['url'] as String).toList(),
       documentos: lista('documentos').map(DocumentoProyecto.fromJson).toList(),
+      tareas: lista('tareas').map(TareaProyecto.fromJson).toList(),
+      version: (j['version'] as num?)?.toInt(),
     );
   }
 
@@ -166,6 +194,7 @@ class ProyectoTaller {
         'fechaIngreso': fechaIngreso.toIso8601String(),
         'fechaEntregaComprometida': fechaEntregaComprometida?.toIso8601String(),
         'etapaActual': etapaActual,
+        'version': version,
         'etapas': etapas.map((e) => e.toJson()).toList(),
         if (incluirEvaluacion) ...{
           'fechaEvaluacion': fechaEvaluacion?.toIso8601String(),
@@ -193,6 +222,8 @@ class ProyectoTaller {
     refaccionesCotizadas = otro.refaccionesCotizadas;
     fotos = otro.fotos;
     documentos = otro.documentos;
+    tareas = otro.tareas;
+    version = otro.version;
   }
 
   bool get terminado => etapaActual >= etapas.length;
