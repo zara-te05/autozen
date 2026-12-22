@@ -32,15 +32,32 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 1500), () {
-        if (mounted) {
-          setState(() {
-            _isSplash = false;
-          });
-        }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _arrancar());
+  }
+
+  /// Si el teléfono tiene una sesión vigente entra directo; si no, muestra el formulario.
+  Future<void> _arrancar() async {
+    final guardada = await Sesion.sesionGuardada();
+    if (guardada != null) {
+      String? aviso;
+      try {
+        aviso = await Sesion.iniciarConApi(guardada);
+      } catch (e) {
+        debugPrint('No se pudo restaurar la sesión: $e');
+        Sesion.cerrar();
+      }
+      // Sin token: el servidor ya no la aceptó y hay que iniciar sesión otra vez
+      if (mounted && ApiClient.token != null) {
+        _entrar(guardada['rol'] as String? ?? 'Usuario', aviso);
+        return;
+      }
+    }
+    await Future.delayed(const Duration(milliseconds: 1500));
+    if (mounted) {
+      setState(() {
+        _isSplash = false;
       });
-    });
+    }
   }
 
   void _mostrarRecuperacionContrasena() {
@@ -97,7 +114,12 @@ class _LoginScreenState extends State<LoginScreen> {
         } else if (e.status != 401) {
           mensajeError = e.mensaje;
         }
+      } catch (e) {
+        debugPrint('Error al iniciar sesión: $e');
+        mensajeError = 'No se pudo iniciar sesión. Intenta de nuevo.';
       }
+      // La sesión pudo cerrarse mientras se cargaban los datos
+      if (ApiClient.token == null) rolBackend = null;
     }
 
     if (rolBackend == null) {
@@ -110,8 +132,6 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final bool esAdmin = rolBackend == 'Admin';
-
     if (mounted) {
       setState(() {
         _isLoading = false;
@@ -120,6 +140,11 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     await Future.delayed(const Duration(milliseconds: 900));
+    _entrar(rolBackend, avisoSincronizacion);
+  }
+
+  void _entrar(String rolBackend, String? avisoSincronizacion) {
+    final bool esAdmin = rolBackend == 'Admin';
 
     if (mounted && avisoSincronizacion != null) {
       ScaffoldMessenger.of(context).showSnackBar(

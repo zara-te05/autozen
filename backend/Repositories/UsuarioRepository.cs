@@ -15,6 +15,12 @@ public interface IUsuarioRepository
     Task<bool> UpdateAsync(int id, CreateUsuarioDto dto);
     Task<bool> DeleteAsync(int id);
 
+    /// <summary>
+    /// Baja sin borrar: conserva el historial de quien ya tiene proyectos o compras a su nombre.
+    /// Cierra sus sesiones y libera su nombre de usuario para poder reutilizarlo.
+    /// </summary>
+    Task<bool> DesactivarAsync(int id);
+
     /// <summary>Versión de sesión vigente del usuario, o null si ya no existe.</summary>
     Task<int?> GetVersionSesionAsync(int id);
 
@@ -36,19 +42,20 @@ public class UsuarioRepository : IUsuarioRepository
 
     public async Task<IEnumerable<Usuario>> GetAllAsync()
     {
-        const string query = "SELECT \"id_usuario\" AS \"IdUsuario\", \"trabajador_id\" AS \"TrabajadorId\", \"nombre\" AS \"Nombre\", \"username\" AS \"Username\", \"rol\" AS \"Rol\", \"puestoTrabajo\" AS \"PuestoTrabajo\", \"metodoContacto\" AS \"MetodoContacto\", \"area\" AS \"Area\", \"version_sesion\" AS \"VersionSesion\", \"debe_cambiar_password\" AS \"DebeCambiarPassword\" FROM USUARIO;";
+        const string query = "SELECT \"id_usuario\" AS \"IdUsuario\", \"trabajador_id\" AS \"TrabajadorId\", \"nombre\" AS \"Nombre\", \"username\" AS \"Username\", \"rol\" AS \"Rol\", \"puestoTrabajo\" AS \"PuestoTrabajo\", \"metodoContacto\" AS \"MetodoContacto\", \"area\" AS \"Area\", \"version_sesion\" AS \"VersionSesion\", \"debe_cambiar_password\" AS \"DebeCambiarPassword\" FROM USUARIO WHERE activo;";
         return await _context.RunAsync((connection, tx) => connection.QueryAsync<Usuario>(query, transaction: tx));
     }
 
     public async Task<Usuario?> GetByIdAsync(int id)
     {
-        const string query = "SELECT \"id_usuario\" AS \"IdUsuario\", \"trabajador_id\" AS \"TrabajadorId\", \"nombre\" AS \"Nombre\", \"username\" AS \"Username\", \"rol\" AS \"Rol\", \"password\" AS \"Password\", \"puestoTrabajo\" AS \"PuestoTrabajo\", \"metodoContacto\" AS \"MetodoContacto\", \"area\" AS \"Area\", \"version_sesion\" AS \"VersionSesion\", \"debe_cambiar_password\" AS \"DebeCambiarPassword\" FROM USUARIO WHERE \"id_usuario\" = @Id;";
+        const string query = "SELECT \"id_usuario\" AS \"IdUsuario\", \"trabajador_id\" AS \"TrabajadorId\", \"nombre\" AS \"Nombre\", \"username\" AS \"Username\", \"rol\" AS \"Rol\", \"password\" AS \"Password\", \"puestoTrabajo\" AS \"PuestoTrabajo\", \"metodoContacto\" AS \"MetodoContacto\", \"area\" AS \"Area\", \"version_sesion\" AS \"VersionSesion\", \"debe_cambiar_password\" AS \"DebeCambiarPassword\" FROM USUARIO WHERE \"id_usuario\" = @Id AND activo;";
         return await _context.RunAsync((connection, tx) => connection.QueryFirstOrDefaultAsync<Usuario>(query, new { Id = id }, transaction: tx));
     }
 
     public async Task<Usuario?> GetByUsername(string username)
     {
-        const string query = "SELECT \"id_usuario\" AS \"IdUsuario\", \"trabajador_id\" AS \"TrabajadorId\", \"nombre\" AS \"Nombre\", \"username\" AS \"Username\", \"password\" AS \"Password\", \"rol\" AS \"Rol\", \"puestoTrabajo\" AS \"PuestoTrabajo\", \"metodoContacto\" AS \"MetodoContacto\", \"area\" AS \"Area\", \"version_sesion\" AS \"VersionSesion\", \"debe_cambiar_password\" AS \"DebeCambiarPassword\" FROM USUARIO WHERE \"username\" = @Username;";
+        const string query = "SELECT \"id_usuario\" AS \"IdUsuario\", \"trabajador_id\" AS \"TrabajadorId\", \"nombre\" AS \"Nombre\", \"username\" AS \"Username\", \"password\" AS \"Password\", \"rol\" AS \"Rol\", \"puestoTrabajo\" AS \"PuestoTrabajo\", \"metodoContacto\" AS \"MetodoContacto\", \"area\" AS \"Area\", \"version_sesion\" AS \"VersionSesion\", \"debe_cambiar_password\" AS \"DebeCambiarPassword\" FROM USUARIO WHERE lower(\"username\") = lower(@Username) AND activo " +
+                             "ORDER BY (\"username\" = @Username) DESC LIMIT 1;";
 
         return await _context.RunAsync((connection, tx) => connection.QueryFirstOrDefaultAsync<Usuario>(query, new { Username = username }, transaction: tx));
     }
@@ -79,9 +86,17 @@ public class UsuarioRepository : IUsuarioRepository
         return rowsAffected > 0;
     }
 
+    public async Task<bool> DesactivarAsync(int id)
+    {
+        var filas = await _context.RunAsync((connection, tx) => connection.ExecuteAsync(
+            "UPDATE USUARIO SET activo = FALSE, version_sesion = version_sesion + 1, username = username || '#baja' || id_usuario " +
+            "WHERE id_usuario = @Id AND activo;", new { Id = id }, transaction: tx));
+        return filas > 0;
+    }
+
     public Task<int?> GetVersionSesionAsync(int id) =>
         _context.RunAsync((connection, tx) => connection.QueryFirstOrDefaultAsync<int?>(
-            "SELECT version_sesion FROM USUARIO WHERE id_usuario = @Id;", new { Id = id }, transaction: tx));
+            "SELECT version_sesion FROM USUARIO WHERE id_usuario = @Id AND activo;", new { Id = id }, transaction: tx));
 
     public Task<int> RevocarSesionesAsync(int id, bool? debeCambiarPassword = null) =>
         _context.RunAsync((connection, tx) => connection.QuerySingleAsync<int>(

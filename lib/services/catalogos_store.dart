@@ -25,20 +25,26 @@ class CatalogosStore extends ChangeNotifier {
   Future<String?> cargar() async {
     try {
       final deptos = await _api.get('/Departamento') as List;
+      // Usuarios: el Admin ve todos; cada jefe solo los de su área (lo filtra el backend)
+      final usuarios = Sesion.gestionaUsuarios ? await _api.get('/Usuario') as List : const [];
       _departamentos
         ..clear()
         ..addAll(deptos.map((j) => Departamento.fromJson(Map<String, dynamic>.from(j as Map))));
-      // Usuarios: el Admin ve todos; cada jefe solo los de su área (lo filtra el backend)
-      _usuarios.clear();
-      if (Sesion.gestionaUsuarios) {
-        final usuarios = await _api.get('/Usuario') as List;
-        _usuarios.addAll(usuarios.map((j) => UsuarioSistema.fromJson(Map<String, dynamic>.from(j as Map))));
-      }
+      _usuarios
+        ..clear()
+        ..addAll(usuarios.map((j) => UsuarioSistema.fromJson(Map<String, dynamic>.from(j as Map))));
       notifyListeners();
       return null;
     } on ApiException catch (e) {
       return e.mensaje;
     }
+  }
+
+  /// Deja el store vacío (antes de cargar los datos reales).
+  void vaciar() {
+    _usuarios.clear();
+    _departamentos.clear();
+    notifyListeners();
   }
 
   void reiniciarDemo() {
@@ -86,7 +92,7 @@ class CatalogosStore extends ChangeNotifier {
     } else if (area == null) {
       return 'Elige el área del usuario.';
     }
-    final repetido = _usuarios.any((u) => !identical(u, existente) && u.username.toLowerCase() == username.trim().toLowerCase());
+    final repetido = _usuarios.any((u) => u.id != existente?.id && u.username.toLowerCase() == username.trim().toLowerCase());
     if (repetido) return 'El usuario "$username" ya existe.';
 
     if (!Sesion.modoDemo) {

@@ -42,7 +42,7 @@ public class HerramientasService
     }
 
     private Task<EstadoPrestamoRow?> BloquearPrestamoAsync(int id) => _db.RunAsync((cn, tx) => cn.QueryFirstOrDefaultAsync<EstadoPrestamoRow?>(
-        "SELECT operacion_id AS ProyectoId, almacen_id AS AlmacenId, cantidad AS Cantidad, fecha_devolucion AS Devolucion FROM EQUIPO_ALMACEN WHERE id_equipo = @Id FOR UPDATE;",
+        "SELECT operacion_id AS ProyectoId, almacen_id AS AlmacenId, cantidad AS Cantidad, fecha_devolucion AS Devolucion FROM EQUIPO_ALMACEN WHERE id_equipo = @Id AND NOT cancelado FOR UPDATE;",
         new { Id = id }, transaction: tx));
 
     public async Task<List<ValeHerramientaDto>> ListarAsync(int? proyectoId)
@@ -57,7 +57,7 @@ public class HerramientasService
                JOIN OPERACIONES o ON o.id_operacion = e.operacion_id
                JOIN CAMION c ON c.id_camion = o.camion_id
                LEFT JOIN ALMACEN a ON a.id_almacen = e.almacen_id
-               WHERE (@ProyectoId::int IS NULL OR e.operacion_id = @ProyectoId)
+               WHERE NOT e.cancelado AND (@ProyectoId::int IS NULL OR e.operacion_id = @ProyectoId)
                ORDER BY e.id_equipo DESC;",
             new { ProyectoId = proyectoId }, transaction: tx));
 
@@ -97,7 +97,7 @@ public class HerramientasService
                                               almacen_id, cantidad, entregado_a, fecha_salida)
                   VALUES (@ProyectoId, @Nombre, 'Operativa', 'En Uso', @ArticuloId, @Cantidad, @EntregadoA, @Fecha)
                   RETURNING id_equipo;",
-                new { r.ProyectoId, Nombre = articulo.Nombre, r.ArticuloId, r.Cantidad, EntregadoA = r.EntregadoA.Trim(), Fecha = DateTime.Now },
+                new { r.ProyectoId, Nombre = articulo.Nombre, r.ArticuloId, r.Cantidad, EntregadoA = r.EntregadoA.Trim(), Fecha = HoraTaller.Ahora },
                 transaction: tx));
         });
 
@@ -114,7 +114,7 @@ public class HerramientasService
 
             await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
                 @"UPDATE EQUIPO_ALMACEN SET fecha_devolucion = @Fecha, estado_devolucion = @Estado, ""estadoDevuelto"" = @Estado WHERE id_equipo = @Id;",
-                new { Id = id, Estado = limpio, Fecha = DateTime.Now }, transaction: tx));
+                new { Id = id, Estado = limpio, Fecha = HoraTaller.Ahora }, transaction: tx));
             if (prestamo.AlmacenId is not null)
             {
                 await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
@@ -127,8 +127,10 @@ public class HerramientasService
         return (await ListarAsync(proyectoId)).First(p => p.Id == id);
     }
 
-    /// <summary>Elimina el registro. Si la herramienta seguía prestada, regresa al almacén.</summary>
-    public async Task EliminarAsync(int id)
+    /// <summary>
+    /// Quita el préstamo de la lista (se conserva con quién lo eliminó). Si la herramienta seguía prestada, regresa al almacén.
+    /// </summary>
+    public async Task EliminarAsync(int id, string? usuario)
     {
         await _db.EnTransaccionAsync(async () =>
         {
@@ -140,7 +142,11 @@ public class HerramientasService
                     @"UPDATE ALMACEN SET ""cantidadStock"" = COALESCE(""cantidadStock"", 0) + @Cantidad WHERE id_almacen = @AlmacenId;",
                     new { prestamo.AlmacenId, prestamo.Cantidad }, transaction: tx));
             }
-            await _db.RunAsync((cn, tx) => cn.ExecuteAsync("DELETE FROM EQUIPO_ALMACEN WHERE id_equipo = @Id;", new { Id = id }, transaction: tx));
+            await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+                @"UPDATE EQUIPO_ALMACEN SET cancelado = TRUE, cancelado_por = @Usuario, fecha_cancelacion = @Fecha,
+                      fecha_devolucion = COALESCE(fecha_devolucion, @Fecha)
+                  WHERE id_equipo = @Id;",
+                new { Id = id, Usuario = usuario, Fecha = HoraTaller.Ahora }, transaction: tx));
             return true;
         });
     }

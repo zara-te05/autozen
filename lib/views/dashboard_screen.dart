@@ -11,7 +11,6 @@ import '../models/proyecto_taller.dart';
 import 'compras_screen.dart';
 import 'departamentos_screen.dart'; 
 import 'proveedores_screen.dart';
-import '../services/tablero_store.dart';
 import '../utils/transiciones.dart';
 import '../widgets/animaciones.dart';
 import '../widgets/dialogo_cambiar_password.dart';
@@ -132,7 +131,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: () async {
-                    final error = await TableroStore.instancia.cargar();
+                    final error = await Sesion.sincronizar();
                     if (error != null && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error), backgroundColor: Colors.redAccent));
                     }

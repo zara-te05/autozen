@@ -24,6 +24,13 @@ class ComprasStore extends ChangeNotifier {
   List<SolicitudCompra> get aprobadas => _solicitudes.where((s) => s.estado == EstadoSolicitud.aprobada).toList();
   List<SolicitudCompra> solicitudesDe(String proyectoId) => _solicitudes.where((s) => s.proyectoId == proyectoId).toList();
 
+  SolicitudCompra? porId(int id) {
+    for (final s in _solicitudes) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
   /// Folio sugerido para la siguiente orden (en modo API lo asigna el servidor).
   String siguienteFolio() {
     final usados = _solicitudes
@@ -61,6 +68,7 @@ class ComprasStore extends ChangeNotifier {
     try {
       await llamada();
     } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 409) await cargar(); // Alguien más la atendió: se muestra su estado vigente
       return e.mensaje;
     }
     return cargar();

@@ -41,8 +41,31 @@ void main() async {
   await NotificacionesService.instancia.iniciar();
 }
 
-class AutozenApp extends StatelessWidget {
+class AutozenApp extends StatefulWidget {
   const AutozenApp({super.key});
+
+  @override
+  State<AutozenApp> createState() => _AutozenAppState();
+}
+
+class _AutozenAppState extends State<AutozenApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Al volver a la app se actualizan los datos (si ya tienen más de 2 minutos).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) Sesion.refrescar();
+  }
 
   @override
   Widget build(BuildContext context) {

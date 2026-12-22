@@ -30,6 +30,7 @@ class _AvisosScreenState extends State<AvisosScreen> {
   static IconData _icono(String tipo) => switch (tipo) {
         'proyecto_nuevo' => Icons.add_road,
         'proyecto_editado' => Icons.edit_note,
+        'proyecto_eliminado' => Icons.delete_forever_outlined,
         'compra_solicitada' => Icons.shopping_cart_outlined,
         'compra_aprobada' => Icons.verified_outlined,
         _ => Icons.notifications_none,

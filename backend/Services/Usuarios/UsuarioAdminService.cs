@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Autozen.Api.DTOs;
 using Autozen.Api.Models;
 using Autozen.Api.Repositories;
+using Npgsql;
 
 namespace Autozen.Api.Services;
 
@@ -94,6 +95,8 @@ public partial class UsuarioAdminService
 
         var (rol, area) = ResolverRolYArea(dto.Rol, dto.Area ?? actual.Area, solicitante);
         ProtegerAdminPrincipal(actual, rol);
+        if (solicitante.Id == id && rol != actual.Rol)
+            throw new InvalidOperationException("No puedes cambiar tu propio rol. Pídeselo a otro administrador.");
 
         var actualizado = await _usuarioRepo.UpdateAsync(id, new CreateUsuarioDto
         {
@@ -135,6 +138,8 @@ public partial class UsuarioAdminService
 
         var (rol, area) = ResolverRolYArea(dto.Rol, dto.Area ?? actual.Area, solicitante);
         ProtegerAdminPrincipal(actual, rol);
+        if (solicitante.Id == id && rol != actual.Rol)
+            throw new InvalidOperationException("No puedes cambiar tu propio rol. Pídeselo a otro administrador.");
 
         var actualizado = await _usuarioRepo.UpdateAsync(id, new CreateUsuarioDto
         {
@@ -164,7 +169,18 @@ public partial class UsuarioAdminService
         if (actual.Username.Equals("admin", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("No se puede eliminar la cuenta principal de administrador ('admin').");
 
-        return await _usuarioRepo.DeleteAsync(id);
+        if (solicitante.Id == id)
+            throw new InvalidOperationException("No puedes eliminar tu propia cuenta. Pídeselo a otro administrador.");
+
+        try
+        {
+            return await _usuarioRepo.DeleteAsync(id);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        {
+            // Ya tiene proyectos, compras o resguardos a su nombre: se da de baja y se conserva el historial
+            return await _usuarioRepo.DesactivarAsync(id);
+        }
     }
 
     // ------------------------------------------------------------------

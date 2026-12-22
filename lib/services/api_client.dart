@@ -36,6 +36,9 @@ class ApiClient {
 
   static const Duration _tiempoMaximo = Duration(seconds: 20);
 
+  /// Fotos y PDFs (hasta 20 MB): con datos móviles pueden tardar varios minutos.
+  static const Duration _tiempoSubida = Duration(minutes: 5);
+
   final http.Client _client;
 
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
@@ -76,7 +79,7 @@ class ApiClient {
           contentType: _tipoContenido(nombreArchivo ?? rutaArchivo),
         ));
       return http.Response.fromStream(await _client.send(request));
-    });
+    }, tiempo: _tiempoSubida);
   }
 
   /// Descarga un archivo protegido (p. ej. un PDF) y devuelve sus bytes.
@@ -88,6 +91,10 @@ class ApiClient {
       throw const ApiException(0, 'No se pudo conectar con el servidor.');
     } on TimeoutException {
       throw const ApiException(0, 'La descarga tardó demasiado.');
+    } on http.ClientException {
+      throw const ApiException(0, 'No se pudo conectar con el servidor.');
+    } on TlsException {
+      throw const ApiException(0, 'No se pudo establecer una conexión segura. Revisa la red y la fecha del equipo.');
     }
     if (response.statusCode != 200) {
       _avisarSiSesionInvalida(response.statusCode);
@@ -109,21 +116,30 @@ class ApiClient {
     rol = null;
   }
 
-  Future<dynamic> _enviar(Future<http.Response> Function() peticion) async {
+  Future<dynamic> _enviar(Future<http.Response> Function() peticion, {Duration tiempo = _tiempoMaximo}) async {
     final http.Response response;
     try {
-      response = await peticion().timeout(_tiempoMaximo);
+      response = await peticion().timeout(tiempo);
     } on SocketException {
       throw const ApiException(0, 'No se pudo conectar con el servidor. Revisa tu conexión.');
     } on TimeoutException {
-      throw const ApiException(0, 'El servidor tardó demasiado en responder.');
+      throw const ApiException(0, 'El servidor tardó demasiado en responder. Actualiza los datos antes de repetir la acción.');
     } on http.ClientException {
       throw const ApiException(0, 'No se pudo conectar con el servidor.');
+    } on TlsException {
+      throw const ApiException(0, 'No se pudo establecer una conexión segura. Revisa la red y la fecha del equipo.');
+    } on FileSystemException {
+      throw const ApiException(400, 'No se pudo leer el archivo del dispositivo.');
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return null;
-      return jsonDecode(utf8.decode(response.bodyBytes));
+      try {
+        return jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        // P. ej. la página de acceso de una red Wi-Fi pública en lugar de la API
+        throw const ApiException(0, 'Respuesta inesperada. Revisa que la red tenga internet.');
+      }
     }
     _avisarSiSesionInvalida(response.statusCode);
     throw ApiException(response.statusCode, _mensajeDeError(response));

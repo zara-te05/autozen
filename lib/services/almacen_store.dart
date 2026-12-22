@@ -117,6 +117,7 @@ class AlmacenStore extends ChangeNotifier {
     try {
       await llamada();
     } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 409) await cargar(); // Alguien más lo cambió: se muestran los datos vigentes
       return e.mensaje;
     }
     return cargar();
@@ -189,7 +190,7 @@ class AlmacenStore extends ChangeNotifier {
     if (!unidad.permiteDecimales && existencia != existencia.roundToDouble()) {
       return 'Un artículo por ${unidad.nombre.toLowerCase()} no puede tener cantidades con decimales.';
     }
-    final repetido = _articulos.any((a) => !identical(a, existente) && a.nombre.toLowerCase() == limpio.toLowerCase());
+    final repetido = _articulos.any((a) => a.id != existente?.id && a.nombre.toLowerCase() == limpio.toLowerCase());
     if (repetido) return 'Ya existe un artículo llamado "$limpio".';
     if (existente != null && existente.tipo != tipo && cantidadPrestada(existente.id) > 0) {
       return 'No se puede cambiar el tipo: hay herramientas de este artículo prestadas.';
@@ -202,6 +203,8 @@ class AlmacenStore extends ChangeNotifier {
         'tipo': tipo.api,
         'unidad': unidad.name,
         'existencia': existencia,
+        // La que se tenía en pantalla: el servidor la usa para no borrar salidas hechas mientras se editaba
+        if (existente != null) 'existenciaAnterior': existente.existencia,
         'costoUnitario': costoUnitario,
       };
       return _enApi(() => existente == null

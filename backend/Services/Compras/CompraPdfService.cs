@@ -1,3 +1,4 @@
+using Autozen.Api.Data;
 using Autozen.Api.DTOs;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -44,7 +45,7 @@ public class CompraPdfService
                             {
                                 box.Item().Text($"ORDEN DE COMPRA").Bold().FontSize(11).FontColor(Colors.Blue.Darken2);
                                 box.Item().Text($"Folio: #{orden.IdCompra:D5}").FontSize(11).Bold();
-                                box.Item().Text($"Fecha: {DateTime.Now:dd/MM/yyyy}").FontSize(9);
+                                box.Item().Text($"Fecha: {HoraTaller.Ahora:dd/MM/yyyy}").FontSize(9);
                             });
                         });
                     });

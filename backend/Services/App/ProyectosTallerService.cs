@@ -77,6 +77,17 @@ public class ProyectosTallerService
         public bool Archivado { get; set; }
         public DateTime? FechaEvaluacion { get; set; }
         public string? DescripcionDanos { get; set; }
+        public int Version { get; set; }
+    }
+
+    private sealed class TareaRow
+    {
+        public int Id { get; set; }
+        public int OperacionId { get; set; }
+        public string Titulo { get; set; } = string.Empty;
+        public bool Completada { get; set; }
+        public string? CompletadaPor { get; set; }
+        public DateTime? FechaCompletada { get; set; }
     }
 
     private sealed class EtapaRow
@@ -116,7 +127,8 @@ public class ProyectosTallerService
                o.etapa_actual AS EtapaActual,
                o.archivado AS Archivado,
                o.fecha_evaluacion AS FechaEvaluacion,
-               o.descripcion_danos AS DescripcionDanos
+               o.descripcion_danos AS DescripcionDanos,
+               o.version AS Version
         FROM OPERACIONES o
         JOIN CAMION c ON c.id_camion = o.camion_id
         LEFT JOIN CLIENTE cl ON cl.id_cliente = c.cliente_id
@@ -161,6 +173,11 @@ public class ProyectosTallerService
 
         var documentos = await _db.RunAsync((cn, tx) => cn.QueryAsync<DocumentoRow>(
             SelectDocumentos + " WHERE operacion_id = ANY(@Ids) ORDER BY id_documento;", new { Ids = ids }, transaction: tx));
+        var tareas = await _db.RunAsync((cn, tx) => cn.QueryAsync<TareaRow>(
+            @"SELECT id_tarea AS Id, operacion_id AS OperacionId, titulo AS Titulo, completada AS Completada,
+                     completada_por AS CompletadaPor, fecha_completada AS FechaCompletada
+              FROM PROYECTO_TAREA WHERE operacion_id = ANY(@Ids) ORDER BY id_tarea;", new { Ids = ids }, transaction: tx));
+        var tareasPor = tareas.ToLookup(t => t.OperacionId);
         var documentosPor = documentos.ToLookup(d => d.OperacionId);
 
         var etapasPor = etapas.ToLookup(e => e.OperacionId);
@@ -193,6 +210,15 @@ public class ProyectosTallerService
                 FechaSubida = x.FechaSubida
             }).ToList(),
             Documentos = documentosPor[f.Id].Select(DocDto).ToList(),
+            Tareas = tareasPor[f.Id].Select(t => new TareaProyectoDto
+            {
+                Id = t.Id,
+                Titulo = t.Titulo,
+                Completada = t.Completada,
+                CompletadaPor = t.CompletadaPor,
+                FechaCompletada = t.FechaCompletada,
+            }).ToList(),
+            Version = f.Version,
         }).ToList();
     }
 
@@ -202,7 +228,7 @@ public class ProyectosTallerService
     {
         var tipo = NormalizarTipo(r.Tipo);
         Validar(r, tipo);
-        var fechaIngreso = (r.FechaIngreso ?? DateTime.Now).Date;
+        var fechaIngreso = (r.FechaIngreso ?? HoraTaller.Ahora).Date;
         var fechaFin = FechaFin(r, tipo, fechaIngreso);
 
         int id = await _db.EnTransaccionAsync(async () =>
@@ -263,6 +289,12 @@ public class ProyectosTallerService
 
         await _db.EnTransaccionAsync(async () =>
         {
+            // Si otra persona lo cambió después de que la app lo leyó, no se pisan sus cambios
+            var vigente = await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+                "UPDATE OPERACIONES SET version = version + 1 WHERE id_operacion = @Id AND (@Version::int IS NULL OR version = @Version);",
+                new { Id = id, r.Version }, transaction: tx));
+            if (vigente == 0) throw new ConflictoException(MensajeVersion);
+
             int? clienteId = tipo == Codigos.Cliente ? await ObtenerOCrearClienteAsync(r.Cliente!.Trim()) : null;
 
             await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
@@ -313,21 +345,27 @@ public class ProyectosTallerService
         return editado;
     }
 
-    public async Task<ProyectoTallerDto> AvanzarEtapaAsync(int id)
+    private const string MensajeVersion = "Alguien más modificó este proyecto. Actualiza los datos y vuelve a intentarlo.";
+
+    /// <param name="version">Versión que la app tenía en pantalla (opcional): evita avanzar dos etapas si dos personas confirman a la vez.</param>
+    public async Task<ProyectoTallerDto> AvanzarEtapaAsync(int id, int? version)
     {
         var filas = await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
             @"UPDATE OPERACIONES o SET
                   etapa_actual = etapa_actual + 1,
+                  version = version + 1,
                   ""estadoOperacion"" = CASE
                       WHEN etapa_actual + 1 >= (SELECT COUNT(*) FROM PROYECTO_ETAPA e WHERE e.operacion_id = o.id_operacion) THEN 'Finalizado'
                       ELSE 'En Proceso' END
               WHERE o.id_operacion = @Id
                 AND NOT o.archivado
+                AND (@Version::int IS NULL OR o.version = @Version)
                 AND o.etapa_actual < (SELECT COUNT(*) FROM PROYECTO_ETAPA e WHERE e.operacion_id = o.id_operacion);",
-            new { Id = id }, transaction: tx));
+            new { Id = id, Version = version }, transaction: tx));
         if (filas == 0)
         {
             var proyecto = await ObtenerAsync(id); // lanza 404 si no existe
+            if (version is not null && version != proyecto.Version) throw new ConflictoException(MensajeVersion);
             throw new ConflictoException(proyecto.Archivado
                 ? "El proyecto está archivado."
                 : "El proyecto ya completó todas sus etapas.");
@@ -338,8 +376,92 @@ public class ProyectosTallerService
     public async Task<ProyectoTallerDto> CambiarArchivadoAsync(int id, bool archivado)
     {
         var filas = await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
-            "UPDATE OPERACIONES SET archivado = @Archivado WHERE id_operacion = @Id;", new { Id = id, Archivado = archivado }, transaction: tx));
+            "UPDATE OPERACIONES SET archivado = @Archivado, version = version + 1 WHERE id_operacion = @Id AND COALESCE(\"estadoOperacion\", '') <> 'Eliminado';", new { Id = id, Archivado = archivado }, transaction: tx));
         if (filas == 0) throw new NoEncontradoException($"El proyecto #{id} no existe.");
+        return await ObtenerAsync(id);
+    }
+
+    /// <summary>
+    /// Elimina definitivamente un proyecto archivado: desaparece de la app y se borran sus fotos y PDFs del servidor.
+    /// Los vales y las compras se conservan, porque son movimientos de material y dinero que sí ocurrieron.
+    /// </summary>
+    public async Task EliminarAsync(int id, string? usuario)
+    {
+        var proyecto = await ObtenerAsync(id);
+
+        var archivos = await _db.EnTransaccionAsync(async () =>
+        {
+            // Fila bloqueada: nadie puede restaurarlo mientras se elimina
+            var archivado = await _db.RunAsync((cn, tx) => cn.QueryFirstOrDefaultAsync<bool?>(
+                @"SELECT archivado FROM OPERACIONES WHERE id_operacion = @Id AND COALESCE(""estadoOperacion"", '') <> 'Eliminado' FOR UPDATE;",
+                new { Id = id }, transaction: tx));
+            if (archivado is null) throw new NoEncontradoException($"El proyecto #{id} no existe.");
+            if (!archivado.Value) throw new ConflictoException("Solo se pueden eliminar proyectos archivados. Archívalo primero.");
+
+            var prestadas = await _db.RunAsync((cn, tx) => cn.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*)::int FROM EQUIPO_ALMACEN WHERE operacion_id = @Id AND fecha_devolucion IS NULL;", new { Id = id }, transaction: tx));
+            if (prestadas > 0)
+                throw new ConflictoException($"No se puede eliminar: tiene {prestadas} préstamo(s) de herramienta sin devolver.");
+
+            var pendientes = await _db.RunAsync((cn, tx) => cn.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*)::int FROM SOLICITUD_COMPRA WHERE operacion_id = @Id AND estado = 'Pendiente';", new { Id = id }, transaction: tx));
+            if (pendientes > 0)
+                throw new ConflictoException($"No se puede eliminar: tiene {pendientes} solicitud(es) de compra pendientes. Recházalas o elimínalas primero.");
+
+            await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+                @"UPDATE OPERACIONES SET ""estadoOperacion"" = 'Eliminado', version = version + 1 WHERE id_operacion = @Id;", new { Id = id }, transaction: tx));
+            var fotos = await _db.RunAsync((cn, tx) => cn.QueryAsync<string>(
+                "DELETE FROM PROYECTO_FOTO WHERE operacion_id = @Id RETURNING nombre_archivo;", new { Id = id }, transaction: tx));
+            var documentos = await _db.RunAsync((cn, tx) => cn.QueryAsync<string>(
+                "DELETE FROM PROYECTO_DOCUMENTO WHERE operacion_id = @Id RETURNING nombre_archivo;", new { Id = id }, transaction: tx));
+            return fotos.Select(n => Path.Combine(_carpetaFotos, n))
+                .Concat(documentos.Select(n => Path.Combine(_carpetaDocumentos, n))).ToList();
+        });
+
+        // Los archivos se borran al final: si la base falla, no se pierde ninguno
+        foreach (var ruta in archivos)
+        {
+            try { File.Delete(ruta); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* Queda huérfano; el proyecto ya se eliminó */ }
+        }
+
+        await _avisos.RegistrarAsync("proyecto_eliminado", "Se eliminó un proyecto",
+            $"{proyecto.Codigo}: {proyecto.NombreCamion} ({proyecto.Placa}) • Por {usuario ?? "un administrador"}", Roles.Admin);
+    }
+
+    // ------------------------------------------------------------------ Checklist
+
+    private async Task ValidarEditableAsync(int id)
+    {
+        if ((await ObtenerAsync(id)).Archivado) throw new ConflictoException("El proyecto está archivado. Restáuralo para editarlo.");
+    }
+
+    public async Task<ProyectoTallerDto> AgregarTareaAsync(int id, string titulo)
+    {
+        await ValidarEditableAsync(id);
+        if (string.IsNullOrWhiteSpace(titulo)) throw new ReglaNegocioException("Escribe la tarea.");
+        await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+            "INSERT INTO PROYECTO_TAREA (operacion_id, titulo) VALUES (@Id, @Titulo);", new { Id = id, Titulo = titulo.Trim() }, transaction: tx));
+        return await ObtenerAsync(id);
+    }
+
+    public async Task<ProyectoTallerDto> MarcarTareaAsync(int id, int idTarea, bool completada, string? usuario)
+    {
+        await ValidarEditableAsync(id);
+        var filas = await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+            @"UPDATE PROYECTO_TAREA SET completada = @Completada, completada_por = @Usuario, fecha_completada = @Fecha
+              WHERE id_tarea = @IdTarea AND operacion_id = @Id;",
+            new { Id = id, IdTarea = idTarea, Completada = completada, Usuario = completada ? usuario : null, Fecha = completada ? HoraTaller.Ahora : (DateTime?)null },
+            transaction: tx));
+        if (filas == 0) throw new NoEncontradoException("La tarea no existe.");
+        return await ObtenerAsync(id);
+    }
+
+    public async Task<ProyectoTallerDto> EliminarTareaAsync(int id, int idTarea)
+    {
+        await ValidarEditableAsync(id);
+        await _db.RunAsync((cn, tx) => cn.ExecuteAsync(
+            "DELETE FROM PROYECTO_TAREA WHERE id_tarea = @IdTarea AND operacion_id = @Id;", new { Id = id, IdTarea = idTarea }, transaction: tx));
         return await ObtenerAsync(id);
     }
 

@@ -51,6 +51,9 @@ class _FormularioProyectoScreenState extends State<FormularioProyectoScreen> {
   late List<_EtapaEditable> _etapas;
   late int _etapaActual;
 
+  /// Versión que se leyó al abrir el formulario (detecta si alguien más lo editó mientras tanto).
+  int? _version;
+
   /// Solo aseguradora: fecha prometida de entrega.
   DateTime? _fechaEntrega;
   bool _guardando = false;
@@ -71,6 +74,7 @@ class _FormularioProyectoScreenState extends State<FormularioProyectoScreen> {
     final etapasIniciales = p?.etapas ?? ProyectoTaller.etapasPorDefecto(_tipo);
     _etapas = etapasIniciales.map((e) => _EtapaEditable(e.nombre, e.diasEstimados)).toList();
     _etapaActual = p?.etapaActual ?? 0;
+    _version = p?.version;
     _fechaEntrega = p?.fechaEntregaComprometida;
   }
 
@@ -160,6 +164,7 @@ class _FormularioProyectoScreenState extends State<FormularioProyectoScreen> {
       descripcionDanos: original?.descripcionDanos ?? '',
       refaccionesCotizadas: original?.refaccionesCotizadas,
       fotos: original?.fotos,
+      version: _version,
     );
 
     setState(() => _guardando = true);

@@ -88,7 +88,8 @@ class NotificacionesService {
   }
 
   Future<void> evaluar() async {
-    if (!_listo) return;
+    // Sin sesión real los datos son de ejemplo: nunca se notifica sobre camiones inventados
+    if (!_listo || Sesion.modoDemo) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await _avisarStockBajo(prefs);
@@ -96,6 +97,22 @@ class NotificacionesService {
       await _recordatoriosDelDia(prefs);
     } catch (e) {
       debugPrint('Error al evaluar notificaciones: $e');
+    }
+  }
+
+  /// Al cerrar sesión: quita los avisos programados de quien estaba conectado.
+  Future<void> cancelarProgramadas() async {
+    _espera?.cancel();
+    if (!_listo) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final id in prefs.getStringList(_clavesProgramadas) ?? const <String>[]) {
+        final n = int.tryParse(id);
+        if (n != null) await _plugin.cancel(id: n);
+      }
+      await prefs.remove(_clavesProgramadas);
+    } catch (e) {
+      debugPrint('No se pudieron cancelar los avisos programados: $e');
     }
   }
 

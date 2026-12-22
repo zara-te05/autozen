@@ -1,7 +1,17 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Firma definitiva: la crea herramientas/2_crear_firma.ps1 (key.properties y el .jks NO se suben a git)
+val archivoFirma = rootProject.file("key.properties")
+val firma = Properties()
+if (archivoFirma.exists()) {
+    FileInputStream(archivoFirma).use { firma.load(it) }
 }
 
 android {
@@ -18,8 +28,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.autozen"
+        // Identidad de la app en el teléfono. NO cambiarla después de repartirla: Android la tomaría como otra app.
+        applicationId = "com.autosen.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -32,11 +42,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (archivoFirma.exists()) {
+            create("release") {
+                storeFile = rootProject.file(firma.getProperty("storeFile"))
+                storePassword = firma.getProperty("storePassword")
+                keyAlias = firma.getProperty("keyAlias")
+                keyPassword = firma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            if (archivoFirma.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn("AVISO: no hay firma definitiva. Este APK es solo para pruebas; ejecuta herramientas/2_crear_firma.ps1.")
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }
